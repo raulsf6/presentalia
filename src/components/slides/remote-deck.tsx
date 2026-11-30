@@ -176,10 +176,16 @@ export function RemoteDeck({
           activity={state.activity}
           pending={pending}
           error={actionError}
-          onLaunch={() => run(() => launchActivityAction(state.activity!.id))}
-          onClose={() => run(() => closeActivityAction(state.activity!.id))}
+          onLaunch={() =>
+            run(() => launchActivityAction(talkId, state.activity!.id))
+          }
+          onClose={() =>
+            run(() => closeActivityAction(talkId, state.activity!.id))
+          }
           onRank={() =>
-            run(() => rankTextActivityAction(state.activity!.id, locale))
+            run(() =>
+              rankTextActivityAction(talkId, state.activity!.id, locale),
+            )
           }
         />
       ) : state.live ? (
@@ -190,8 +196,8 @@ export function RemoteDeck({
           onClose={(type) =>
             run(() =>
               type === "text"
-                ? rankTextActivityAction(state.live!.id, locale)
-                : closeActivityAction(state.live!.id),
+                ? rankTextActivityAction(talkId, state.live!.id, locale)
+                : closeActivityAction(talkId, state.live!.id),
             )
           }
         />

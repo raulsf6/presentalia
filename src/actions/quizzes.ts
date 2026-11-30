@@ -5,8 +5,15 @@ import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getDb } from "@/db";
-import { activities, quizOptions, quizVotes, quizzes } from "@/db/schema";
+import {
+  activities,
+  quizOptions,
+  quizVotes,
+  quizzes,
+  talkActivities,
+} from "@/db/schema";
 import { canVote, type ActivityStatus } from "@/lib/activities/activities";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
 import { isUniqueViolation } from "@/lib/platform/db-errors";
 import { publishActivityResultsChanged } from "@/lib/platform/live-event-bus";
 import {
@@ -20,7 +27,10 @@ import type { ActionFailure } from "@/lib/i18n/errors";
 export type QuizActionResult = { ok: true } | ActionFailure;
 export type QuizVoteResult = { ok: true; talkId?: string } | ActionFailure;
 
-/** Create a ready quiz and its options atomically. */
+/**
+ * Create a ready quiz and its options atomically: the definition joins the
+ * creator's inventory and a ready instance joins the talk.
+ */
 export async function createQuizAction(
   talkId: string,
   _previous: QuizActionResult,
@@ -50,7 +60,7 @@ export async function createQuizAction(
   await getDb().transaction(async (tx) => {
     const [activity] = await tx
       .insert(activities)
-      .values({ talkId, type: "quiz", status: "ready" })
+      .values({ type: "quiz", ownerUserId: guard.user.id })
       .returning({ id: activities.id });
     quizId = activity.id;
     await tx.insert(quizzes).values({
@@ -66,6 +76,11 @@ export async function createQuizAction(
         isCorrect: position === validation.correctIndex,
       })),
     );
+    await tx.insert(talkActivities).values({
+      talkId,
+      activityId: quizId,
+      status: "ready",
+    });
   });
 
   updateTag(`activities:${talkId}`);
@@ -73,41 +88,28 @@ export async function createQuizAction(
   redirect(`/talks/${talkId}/activities/${quizId}`);
 }
 
-/** Submit an attendee's one immutable choice for an active quiz. */
+/** Submit an attendee's one immutable choice for the talk's active instance. */
 export async function submitQuizVoteAction(
+  talkId: string,
   quizId: string,
   optionId: string,
 ): Promise<QuizVoteResult> {
-  const db = getDb();
-  const [quizRef] = await db
-    .select({ talkId: activities.talkId })
-    .from(activities)
-    .innerJoin(quizzes, eq(quizzes.activityId, activities.id))
-    .where(eq(activities.id, quizId))
-    .limit(1);
-  if (!quizRef) {
-    return { ok: false, errorKey: "errors.quiz.noAccess" };
-  }
-
-  const attendee = await resolveTalkAttendee(quizRef.talkId);
+  const attendee = await resolveTalkAttendee(talkId);
   if (!attendee) {
     return { ok: false, errorKey: "errors.quiz.noAccess" };
   }
 
+  const db = getDb();
   let outcome: { ok: true; talkId: string } | ActionFailure;
   try {
     outcome = await db.transaction(async (tx) => {
-      const [quiz] = await tx
-        .select({ status: activities.status, talkId: activities.talkId })
-        .from(activities)
-        .innerJoin(quizzes, eq(quizzes.activityId, activities.id))
-        .where(eq(activities.id, quizId))
-        .limit(1)
-        .for("share", { of: activities });
-      if (!quiz) {
+      const instance = await loadTalkActivity(talkId, quizId, tx, {
+        lock: "share",
+      });
+      if (!instance) {
         return { ok: false, errorKey: "errors.quiz.noAccess" };
       }
-      if (!canVote(quiz.status as ActivityStatus)) {
+      if (!canVote(instance.status as ActivityStatus)) {
         return { ok: false, errorKey: "errors.quiz.notOpen" };
       }
 
@@ -124,12 +126,13 @@ export async function submitQuizVoteAction(
       }
 
       await tx.insert(quizVotes).values({
+        instanceId: instance.instanceId,
         quizId,
         userId: attendee.kind === "member" ? attendee.user.id : null,
         guestId: attendee.kind === "guest" ? attendee.guest.id : null,
         optionId,
       });
-      return { ok: true, talkId: quiz.talkId };
+      return { ok: true, talkId };
     });
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -141,11 +144,11 @@ export async function submitQuizVoteAction(
     return outcome;
   }
 
-  clearQuizResultsCache(quizId);
-  revalidatePath(`/talks/${outcome.talkId}/activities/${quizId}`);
-  revalidatePath(`/talks/${outcome.talkId}/activities/${quizId}/results`);
-  await publishActivityResultsChanged(outcome.talkId, quizId);
+  clearQuizResultsCache(`${talkId}:${quizId}`);
+  revalidatePath(`/talks/${talkId}/activities/${quizId}`);
+  revalidatePath(`/talks/${talkId}/activities/${quizId}/results`);
+  await publishActivityResultsChanged(talkId, quizId);
   // The client navigates to the results after playing the vote celebration,
   // so success returns the talk id instead of redirecting here.
-  return { ok: true, talkId: outcome.talkId };
+  return { ok: true, talkId };
 }

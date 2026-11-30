@@ -132,7 +132,8 @@ async function addAnswer(
 ): Promise<string> {
   const id = crypto.randomUUID();
   await f.pglite.query(
-    "insert into public.text_answers (id, activity_id, user_id, body) values ($1, $2, $3, $4)",
+    `insert into public.text_answers (id, instance_id, activity_id, user_id, body)
+     values ($1, (select id from public.talk_activities where activity_id = $2 limit 1), $2, $3, $4)`,
     [id, f.activityId, user.id, body],
   );
   return id;
@@ -177,10 +178,11 @@ describe("createTextActivityAction", () => {
     await createTextActivityAction(talkId, { ok: true }, form);
 
     const rows = await pglite.query(
-      `select a.id, a.type, a.status, t.prompt, t.criteria, t.results_identifiable
+      `select a.id, a.type, ta.status, t.prompt, t.criteria, t.results_identifiable
        from public.activities a
+       join public.talk_activities ta on ta.activity_id = a.id
        join public.text_activities t on t.activity_id = a.id
-       where a.talk_id = $1`,
+       where ta.talk_id = $1`,
       [talkId],
     );
     expect(rows.rows[0]).toMatchObject({
@@ -201,6 +203,7 @@ describe("submitTextAnswerAction", () => {
     const f = await setup();
 
     const result = await submitTextAnswerAction(
+      f.talkId,
       f.activityId,
       "  Ship the small thing.  ",
     );
@@ -223,7 +226,11 @@ describe("submitTextAnswerAction", () => {
   test("refuses an answer once the activity is locked", async () => {
     const f = await setup("locked");
 
-    const result = await submitTextAnswerAction(f.activityId, "Too late");
+    const result = await submitTextAnswerAction(
+      f.talkId,
+      f.activityId,
+      "Too late",
+    );
 
     expect(result).toEqual({
       ok: false,
@@ -235,7 +242,11 @@ describe("submitTextAnswerAction", () => {
     const f = await setup();
     await addAnswer(f, f.member, "First answer");
 
-    const result = await submitTextAnswerAction(f.activityId, "Second answer");
+    const result = await submitTextAnswerAction(
+      f.talkId,
+      f.activityId,
+      "Second answer",
+    );
 
     expect(result).toEqual({
       ok: false,
@@ -253,10 +264,10 @@ describe("rankTextActivityAction", () => {
       output: validOutput({ first, second }),
     });
 
-    const result = await rankTextActivityAction(f.activityId);
+    const result = await rankTextActivityAction(f.talkId, f.activityId);
 
     const activity = await f.pglite.query(
-      "select status from public.activities where id = $1",
+      "select status from public.talk_activities where activity_id = $1",
       [f.activityId],
     );
     const runs = await exec(
@@ -293,7 +304,7 @@ describe("rankTextActivityAction", () => {
       output: validOutput({ first, second }),
     });
 
-    const result = await rankTextActivityAction(f.activityId, "es");
+    const result = await rankTextActivityAction(f.talkId, f.activityId, "es");
 
     expect(result).toEqual({ ok: true });
     expect(mocks.generate).toHaveBeenCalledTimes(1);
@@ -313,14 +324,15 @@ describe("rankTextActivityAction", () => {
     );
     const second = crypto.randomUUID();
     await f.pglite.query(
-      "insert into public.text_answers (id, activity_id, guest_id, body) values ($1, $2, $3, 'Guest idea')",
+      `insert into public.text_answers (id, instance_id, activity_id, guest_id, body)
+       values ($1, (select id from public.talk_activities where activity_id = $2 limit 1), $2, $3, 'Guest idea')`,
       [second, f.activityId, guestId],
     );
     mocks.generate.mockResolvedValue({
       output: validOutput({ first, second }),
     });
 
-    const result = await rankTextActivityAction(f.activityId);
+    const result = await rankTextActivityAction(f.talkId, f.activityId);
 
     const rankings = await f.pglite.query(
       "select answer_id from public.text_rankings order by rank",
@@ -339,10 +351,10 @@ describe("rankTextActivityAction", () => {
     await addAnswer(f, f.member, "Ship the small thing.");
     mocks.generate.mockRejectedValue(new Error("gateway down"));
 
-    const result = await rankTextActivityAction(f.activityId);
+    const result = await rankTextActivityAction(f.talkId, f.activityId);
 
     const activity = await f.pglite.query(
-      "select status from public.activities where id = $1",
+      "select status from public.talk_activities where activity_id = $1",
       [f.activityId],
     );
     const runs = await exec(
@@ -367,16 +379,17 @@ describe("rankTextActivityAction", () => {
        from generate_series(1, 101) n`,
     );
     await f.pglite.query(
-      `insert into public.text_answers (activity_id, user_id, body)
-       select $1, u.id, 'answer ' || u.email
+      `insert into public.text_answers (instance_id, activity_id, user_id, body)
+       select (select id from public.talk_activities where activity_id = $1 limit 1),
+              $1, u.id, 'answer ' || u.email
        from auth.users u where u.email like 'cap%@example.com'`,
       [f.activityId],
     );
 
-    const result = await rankTextActivityAction(f.activityId);
+    const result = await rankTextActivityAction(f.talkId, f.activityId);
 
     const activity = await f.pglite.query(
-      "select status from public.activities where id = $1",
+      "select status from public.talk_activities where activity_id = $1",
       [f.activityId],
     );
     const runs = await exec(
@@ -400,20 +413,21 @@ describe("rankTextActivityAction", () => {
     const first = await addAnswer(f, f.member, "Ship the small thing.");
     const second = await addAnswer(f, f.other, "Talk to users first.");
     await f.pglite.query(
-      "update public.activities set status = 'locked' where id = $1",
+      "update public.talk_activities set status = 'locked' where activity_id = $1",
       [f.activityId],
     );
     await f.pglite.query(
       `insert into public.text_ranking_runs
-         (activity_id, status, prompt_version, criteria_snapshot, answer_count, started_at)
-       values ($1, 'running', 'text-ranking-v1', 'Most actionable', 2, now() - interval '5 minutes')`,
+         (instance_id, activity_id, status, prompt_version, criteria_snapshot, answer_count, started_at)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1),
+               $1, 'running', 'text-ranking-v1', 'Most actionable', 2, now() - interval '5 minutes')`,
       [f.activityId],
     );
     mocks.generate.mockResolvedValue({
       output: validOutput({ first, second }),
     });
 
-    const result = await rankTextActivityAction(f.activityId);
+    const result = await rankTextActivityAction(f.talkId, f.activityId);
 
     const runs = await exec(
       f.pglite,
@@ -431,10 +445,10 @@ describe("publishTextUnrankedAction", () => {
     const f = await setup();
     await addAnswer(f, f.member, "Ship the small thing.");
 
-    const result = await publishTextUnrankedAction(f.activityId);
+    const result = await publishTextUnrankedAction(f.talkId, f.activityId);
 
     const activity = await f.pglite.query(
-      "select status from public.activities where id = $1",
+      "select status from public.talk_activities where activity_id = $1",
       [f.activityId],
     );
     const runs = await exec(
@@ -455,15 +469,16 @@ describe("publishTextUnrankedAction", () => {
     const f = await setup("locked");
     await f.pglite.query(
       `insert into public.text_ranking_runs
-         (activity_id, prompt_version, criteria_snapshot, answer_count)
-       values ($1, 'text-ranking-v1', 'Most actionable', 0)`,
+         (instance_id, activity_id, prompt_version, criteria_snapshot, answer_count)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1),
+               $1, 'text-ranking-v1', 'Most actionable', 0)`,
       [f.activityId],
     );
 
-    const result = await publishTextUnrankedAction(f.activityId);
+    const result = await publishTextUnrankedAction(f.talkId, f.activityId);
 
     const activity = await f.pglite.query(
-      "select status from public.activities where id = $1",
+      "select status from public.talk_activities where activity_id = $1",
       [f.activityId],
     );
 

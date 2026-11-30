@@ -1,4 +1,7 @@
-import { getActivityTalkAccess } from "@/lib/activities/results-access";
+import {
+  getActivityTalkAccess,
+  requiredTalkIdParam,
+} from "@/lib/activities/results-access";
 import { createLiveEventStream } from "@/lib/platform/live-event-stream";
 import { subscribeToActivityResults } from "@/lib/platform/live-event-bus";
 
@@ -6,15 +9,23 @@ import { subscribeToActivityResults } from "@/lib/platform/live-event-bus";
 export const maxDuration = 300;
 
 /**
- * Generic result-change signal for one activity. The event carries no result
- * data; the results view fetches its normal authorized JSON payload.
+ * Generic result-change signal for one activity in one talk. The event
+ * carries no result data; the results view fetches its normal authorized JSON
+ * payload.
  */
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ activityId: string }> },
 ) {
   const { activityId } = await params;
-  const access = await getActivityTalkAccess(activityId);
+  const talkId = requiredTalkIdParam(request);
+  if (!talkId) {
+    return new Response("A talkId query parameter is required.", {
+      status: 400,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+  const access = await getActivityTalkAccess(talkId, activityId);
   if (!access) {
     return new Response("Not found.", {
       status: 404,
@@ -23,7 +34,7 @@ export async function GET(
   }
 
   const stream = createLiveEventStream(
-    (listener) => subscribeToActivityResults(activityId, listener),
+    (listener) => subscribeToActivityResults(talkId, activityId, listener),
     { signal: request.signal },
   );
 

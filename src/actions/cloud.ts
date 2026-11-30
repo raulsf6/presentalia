@@ -1,15 +1,17 @@
 "use server";
 
-import { eq } from "drizzle-orm";
 import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { getDb } from "@/db";
-import { activities, cloudActivities, cloudAnswers } from "@/db/schema";
 import {
-  canAcceptAnswers,
-  type ActivityStatus,
-} from "@/lib/activities/activities";
+  activities,
+  cloudActivities,
+  cloudAnswers,
+  talkActivities,
+} from "@/db/schema";
+import { canAcceptAnswers } from "@/lib/activities/activities";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
 import {
   validateCloudActivityInput,
   validateCloudIdea,
@@ -25,7 +27,10 @@ import {
 export type CloudActionResult = { ok: true } | ActionFailure;
 export type CloudAnswerResult = { ok: true; talkId?: string } | ActionFailure;
 
-/** Create a ready idea cloud and its question atomically. */
+/**
+ * Create a ready idea cloud atomically: the definition joins the creator's
+ * inventory and a ready instance joins the talk.
+ */
 export async function createCloudActivityAction(
   talkId: string,
   _previous: CloudActionResult,
@@ -47,12 +52,17 @@ export async function createCloudActivityAction(
   await getDb().transaction(async (tx) => {
     const [activity] = await tx
       .insert(activities)
-      .values({ talkId, type: "cloud", status: "ready" })
+      .values({ type: "cloud", ownerUserId: guard.user.id })
       .returning({ id: activities.id });
     activityId = activity.id;
     await tx.insert(cloudActivities).values({
       activityId,
       prompt: validation.prompt,
+    });
+    await tx.insert(talkActivities).values({
+      talkId,
+      activityId,
+      status: "ready",
     });
   });
 
@@ -62,8 +72,9 @@ export async function createCloudActivityAction(
   redirect(`/talks/${talkId}/activities/${activityId}`);
 }
 
-/** Submit an attendee's one immutable idea while the activity is active. */
+/** Submit an attendee's one immutable idea while the instance is active. */
 export async function submitCloudAnswerAction(
+  talkId: string,
   activityId: string,
   rawBody: string,
 ): Promise<CloudAnswerResult> {
@@ -72,34 +83,21 @@ export async function submitCloudAnswerAction(
     return validation;
   }
 
-  const db = getDb();
-  const [activityRef] = await db
-    .select({ talkId: activities.talkId })
-    .from(activities)
-    .where(eq(activities.id, activityId))
-    .limit(1);
-  if (!activityRef) {
-    return { ok: false, errorKey: "errors.cloud.noAccess" };
-  }
-
-  const attendee = await resolveTalkAttendee(activityRef.talkId);
+  const attendee = await resolveTalkAttendee(talkId);
   if (!attendee) {
     return { ok: false, errorKey: "errors.cloud.noAccess" };
   }
 
   let outcome: { ok: true; talkId: string } | ActionFailure;
   try {
-    outcome = await db.transaction(async (tx) => {
-      const [activity] = await tx
-        .select({ status: activities.status, talkId: activities.talkId })
-        .from(activities)
-        .where(eq(activities.id, activityId))
-        .limit(1)
-        .for("share", { of: activities });
-      if (!activity) {
+    outcome = await getDb().transaction(async (tx) => {
+      const instance = await loadTalkActivity(talkId, activityId, tx, {
+        lock: "share",
+      });
+      if (!instance) {
         return { ok: false, errorKey: "errors.cloud.noAccess" };
       }
-      if (!canAcceptAnswers(activity.status as ActivityStatus)) {
+      if (!canAcceptAnswers(instance.status)) {
         return {
           ok: false,
           errorKey: "errors.cloud.notAccepting",
@@ -107,12 +105,13 @@ export async function submitCloudAnswerAction(
       }
 
       await tx.insert(cloudAnswers).values({
+        instanceId: instance.instanceId,
         activityId,
         userId: attendee.kind === "member" ? attendee.user.id : null,
         guestId: attendee.kind === "guest" ? attendee.guest.id : null,
         body: validation.body,
       });
-      return { ok: true, talkId: activity.talkId };
+      return { ok: true, talkId };
     });
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -124,9 +123,9 @@ export async function submitCloudAnswerAction(
     return outcome;
   }
 
-  updateTag(`activities:${outcome.talkId}`);
-  revalidatePath(`/talks/${outcome.talkId}/activities/${activityId}`);
-  revalidatePath(`/talks/${outcome.talkId}/activities/${activityId}/results`);
-  await publishActivityResultsChanged(outcome.talkId, activityId);
-  return { ok: true, talkId: outcome.talkId };
+  updateTag(`activities:${talkId}`);
+  revalidatePath(`/talks/${talkId}/activities/${activityId}`);
+  revalidatePath(`/talks/${talkId}/activities/${activityId}/results`);
+  await publishActivityResultsChanged(talkId, activityId);
+  return { ok: true, talkId };
 }

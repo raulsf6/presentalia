@@ -261,7 +261,9 @@ export function ActivityStep({
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => run(() => launchActivityAction(activity.id))}
+                onClick={() =>
+                  run(() => launchActivityAction(talkId, activity.id))
+                }
                 className="btn btn-green"
               >
                 {pending ? (
@@ -280,7 +282,9 @@ export function ActivityStep({
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => run(() => closeActivityAction(activity.id))}
+                onClick={() =>
+                  run(() => closeActivityAction(talkId, activity.id))
+                }
                 className="btn btn-ink"
               >
                 {pending ? (
@@ -298,7 +302,7 @@ export function ActivityStep({
                 type="button"
                 disabled={pending}
                 onClick={() =>
-                  run(() => rankTextActivityAction(activity.id, locale))
+                  run(() => rankTextActivityAction(talkId, activity.id, locale))
                 }
                 className="btn btn-green"
               >
@@ -323,7 +327,7 @@ export function ActivityStep({
                 type="button"
                 disabled={pending}
                 onClick={() =>
-                  run(() => rankTextActivityAction(activity.id, locale))
+                  run(() => rankTextActivityAction(talkId, activity.id, locale))
                 }
                 className="btn btn-green"
               >

@@ -48,11 +48,13 @@ const CLOSE_YES_KEYS = {
 } as const satisfies Record<string, MessageKey>;
 
 export function ActivityAdminControls({
+  talkId,
   activityId,
   kind,
   status,
   launchBlockedReason,
 }: {
+  talkId: string;
   activityId: string;
   kind: "poll" | "quiz" | "text" | "cloud";
   status: "ready" | "active" | "closed";
@@ -72,7 +74,7 @@ export function ActivityAdminControls({
   function runAction() {
     setError(null);
     startTransition(async () => {
-      const result = await action(activityId);
+      const result = await action(talkId, activityId);
       if (!result.ok) {
         setError(toErrorState(result, "errors.activity.updateFailed"));
         return;

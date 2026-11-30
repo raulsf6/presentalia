@@ -21,8 +21,11 @@ export function PollLiveResults({
   const t = useT();
   const { payload, accessRevoked } = useLiveResults({
     initial,
-    url: endpoint ?? `/api/polls/${initial.poll.id}/results`,
+    url:
+      endpoint ??
+      `/api/polls/${initial.poll.id}/results?talkId=${initial.poll.talkId}`,
     isActive: pollIsActive,
+    talkId: initial.poll.talkId,
     activityId: initial.poll.id,
   });
 

@@ -31,8 +31,13 @@ export function talkEventsUrl(talkId: string): string {
   return `/api/talks/${encodeURIComponent(talkId)}/events`;
 }
 
-export function activityResultsEventsUrl(activityId: string): string {
-  return `/api/activities/${encodeURIComponent(activityId)}/events`;
+export function activityResultsEventsUrl(
+  talkId: string,
+  activityId: string,
+): string {
+  return `/api/activities/${encodeURIComponent(
+    activityId,
+  )}/events?talkId=${encodeURIComponent(talkId)}`;
 }
 
 /**

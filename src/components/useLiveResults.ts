@@ -44,6 +44,7 @@ export function useLiveResults<T>({
   initial,
   url,
   isActive,
+  talkId,
   activityId,
   intervalMs = 5_000,
   createEventSource,
@@ -51,6 +52,8 @@ export function useLiveResults<T>({
   initial: T;
   url: string;
   isActive: (payload: T) => boolean;
+  /** The talk whose instance the results belong to. */
+  talkId?: string;
   /** Subscribe to this activity's SSE updates instead of polling it. */
   activityId?: string;
   /** Fallback polling cadence; also the base for failure backoff. */
@@ -148,9 +151,9 @@ export function useLiveResults<T>({
 
     let stopEvents: (() => void) | undefined;
 
-    if (activityId) {
+    if (activityId && talkId) {
       stopEvents = startLiveEvents({
-        url: activityResultsEventsUrl(activityId),
+        url: activityResultsEventsUrl(talkId, activityId),
         refresh: () => {
           void refresh();
         },
@@ -176,7 +179,15 @@ export function useLiveResults<T>({
       clearRetry();
       stopEvents?.();
     };
-  }, [active, url, intervalMs, activityId, accessRevoked, createEventSource]);
+  }, [
+    active,
+    url,
+    intervalMs,
+    talkId,
+    activityId,
+    accessRevoked,
+    createEventSource,
+  ]);
 
   return { payload, accessRevoked };
 }

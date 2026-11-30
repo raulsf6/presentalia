@@ -15,11 +15,13 @@ import { toErrorState, type ErrorState } from "@/lib/i18n/errors";
 type Mode = "rank" | "unranked";
 
 export function TextActivityControls({
+  talkId,
   activityId,
   status,
   runStatus,
   answerCount,
 }: {
+  talkId: string;
   activityId: string;
   status: "active" | "locked";
   runStatus: "running" | "succeeded" | "failed" | null;
@@ -44,8 +46,8 @@ export function TextActivityControls({
     startTransition(async () => {
       const result =
         mode === "rank"
-          ? await rankTextActivityAction(activityId, locale)
-          : await publishTextUnrankedAction(activityId);
+          ? await rankTextActivityAction(talkId, activityId, locale)
+          : await publishTextUnrankedAction(talkId, activityId);
       if (!result.ok) {
         setError(toErrorState(result, "errors.activity.updateFailed"));
         return;

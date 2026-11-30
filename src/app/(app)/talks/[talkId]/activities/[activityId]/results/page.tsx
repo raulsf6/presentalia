@@ -93,6 +93,7 @@ async function ActivityResultsContent({
         {textResults && textControls ? (
           <div className="mb-6">
             <TextActivityControls
+              talkId={talkId}
               activityId={activityId}
               status={loaded.status as "active" | "locked"}
               runStatus={textResults.run?.status ?? null}
@@ -102,6 +103,7 @@ async function ActivityResultsContent({
         ) : !projector && manager && loaded.status === "active" ? (
           <div className="mb-6">
             <ActivityAdminControls
+              talkId={talkId}
               activityId={activityId}
               kind={kind}
               status="active"

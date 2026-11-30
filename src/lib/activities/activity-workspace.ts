@@ -11,6 +11,7 @@ import {
   quizOptions,
   quizVotes,
   quizzes,
+  talkActivities,
   textActivities,
   textAnswers,
 } from "@/db/schema";
@@ -19,6 +20,10 @@ import {
   loadTalkAccess,
   type TalkAccess,
 } from "@/lib/talks/membership";
+import {
+  loadTalkActivity,
+  type TalkActivityInstance,
+} from "@/lib/activities/talk-activities";
 
 export type ActivityDetail = {
   id: string;
@@ -55,32 +60,28 @@ export type CloudWorkspace = {
 };
 
 /**
- * Loads an activity only when it belongs to the talk the caller is already
- * authorized to see. The talk check lives here so every page, route, and deck
- * path shares one ownership rule instead of repeating it.
+ * Loads a definition only when the caller's talk has it assigned. The talk
+ * check lives here so every page, route, and deck path shares one ownership
+ * rule instead of repeating it.
  */
 export async function loadActivityForTalk(
   access: TalkAccess,
   activityId: string,
   db: Db = getDb(),
 ): Promise<ActivityDetail | null> {
-  const [activity] = await db
-    .select({
-      id: activities.id,
-      talkId: activities.talkId,
-      type: activities.type,
-      status: activities.status,
-    })
-    .from(activities)
-    .where(
-      and(eq(activities.id, activityId), eq(activities.talkId, access.talk.id)),
-    )
-    .limit(1);
-
-  return activity ?? null;
+  const instance = await loadTalkActivity(access.talk.id, activityId, db);
+  if (!instance) {
+    return null;
+  }
+  return {
+    id: instance.id,
+    talkId: instance.talkId,
+    type: instance.type,
+    status: instance.status,
+  };
 }
 
-/** Resolves request access and loads an activity owned by the requested talk. */
+/** Resolves request access and loads an activity assigned to the requested talk. */
 export async function loadActivityPageContext(
   talkId: string,
   activityId: string,
@@ -109,15 +110,16 @@ export async function loadPollWorkspace(
       optionLabel: pollOptions.label,
     })
     .from(polls)
-    .innerJoin(activities, eq(activities.id, polls.activityId))
-    .leftJoin(pollOptions, eq(pollOptions.pollId, polls.activityId))
-    .where(
+    .innerJoin(
+      talkActivities,
       and(
-        eq(polls.activityId, activityId),
-        eq(activities.talkId, access.talk.id),
-        eq(activities.type, "poll"),
+        eq(talkActivities.activityId, polls.activityId),
+        eq(talkActivities.talkId, access.talk.id),
       ),
     )
+    .innerJoin(activities, eq(activities.id, polls.activityId))
+    .leftJoin(pollOptions, eq(pollOptions.pollId, polls.activityId))
+    .where(and(eq(polls.activityId, activityId), eq(activities.type, "poll")))
     .orderBy(asc(pollOptions.position));
 
   const poll = rows[0];
@@ -151,15 +153,16 @@ export async function loadQuizWorkspace(
       isCorrect: quizOptions.isCorrect,
     })
     .from(quizzes)
-    .innerJoin(activities, eq(activities.id, quizzes.activityId))
-    .leftJoin(quizOptions, eq(quizOptions.quizId, quizzes.activityId))
-    .where(
+    .innerJoin(
+      talkActivities,
       and(
-        eq(quizzes.activityId, activityId),
-        eq(activities.talkId, access.talk.id),
-        eq(activities.type, "quiz"),
+        eq(talkActivities.activityId, quizzes.activityId),
+        eq(talkActivities.talkId, access.talk.id),
       ),
     )
+    .innerJoin(activities, eq(activities.id, quizzes.activityId))
+    .leftJoin(quizOptions, eq(quizOptions.quizId, quizzes.activityId))
+    .where(and(eq(quizzes.activityId, activityId), eq(activities.type, "quiz")))
     .orderBy(asc(quizOptions.position));
 
   const quiz = rows[0];
@@ -197,11 +200,17 @@ export async function loadTextWorkspace(
       resultsIdentifiable: textActivities.resultsIdentifiable,
     })
     .from(textActivities)
+    .innerJoin(
+      talkActivities,
+      and(
+        eq(talkActivities.activityId, textActivities.activityId),
+        eq(talkActivities.talkId, access.talk.id),
+      ),
+    )
     .innerJoin(activities, eq(activities.id, textActivities.activityId))
     .where(
       and(
         eq(textActivities.activityId, activityId),
-        eq(activities.talkId, access.talk.id),
         eq(activities.type, "text"),
       ),
     )
@@ -219,11 +228,17 @@ export async function loadCloudWorkspace(
   const [cloud] = await db
     .select({ prompt: cloudActivities.prompt })
     .from(cloudActivities)
+    .innerJoin(
+      talkActivities,
+      and(
+        eq(talkActivities.activityId, cloudActivities.activityId),
+        eq(talkActivities.talkId, access.talk.id),
+      ),
+    )
     .innerJoin(activities, eq(activities.id, cloudActivities.activityId))
     .where(
       and(
         eq(cloudActivities.activityId, activityId),
-        eq(activities.talkId, access.talk.id),
         eq(activities.type, "cloud"),
       ),
     )
@@ -232,18 +247,32 @@ export async function loadCloudWorkspace(
   return cloud ?? null;
 }
 
-/** True when this attendee already has a poll vote on the activity. */
+/** Resolves the instance for a talk-scoped attendee check. */
+async function requireInstance(
+  access: TalkAccess,
+  activityId: string,
+  db: Db,
+): Promise<TalkActivityInstance | null> {
+  return loadTalkActivity(access.talk.id, activityId, db);
+}
+
+/** True when this attendee already has a poll vote on the talk's instance. */
 export async function hasPollVote(
   access: TalkAccess,
   activityId: string,
   db: Db = getDb(),
 ): Promise<boolean> {
+  const instance = await requireInstance(access, activityId, db);
+  if (!instance) {
+    return false;
+  }
   const key = attendeeVoteKey(access);
   const [vote] = await db
     .select({ pollId: pollVotes.pollId })
     .from(pollVotes)
     .where(
       and(
+        eq(pollVotes.instanceId, instance.instanceId),
         eq(pollVotes.pollId, activityId),
         "userId" in key
           ? eq(pollVotes.userId, key.userId)
@@ -255,18 +284,23 @@ export async function hasPollVote(
   return vote !== undefined;
 }
 
-/** True when this attendee already has a quiz vote on the activity. */
+/** True when this attendee already has a quiz vote on the talk's instance. */
 export async function hasQuizVote(
   access: TalkAccess,
   activityId: string,
   db: Db = getDb(),
 ): Promise<boolean> {
+  const instance = await requireInstance(access, activityId, db);
+  if (!instance) {
+    return false;
+  }
   const key = attendeeVoteKey(access);
   const [vote] = await db
     .select({ quizId: quizVotes.quizId })
     .from(quizVotes)
     .where(
       and(
+        eq(quizVotes.instanceId, instance.instanceId),
         eq(quizVotes.quizId, activityId),
         "userId" in key
           ? eq(quizVotes.userId, key.userId)
@@ -284,12 +318,17 @@ export async function hasTextAnswer(
   activityId: string,
   db: Db = getDb(),
 ): Promise<boolean> {
+  const instance = await requireInstance(access, activityId, db);
+  if (!instance) {
+    return false;
+  }
   const key = attendeeVoteKey(access);
   const [answer] = await db
     .select({ id: textAnswers.id })
     .from(textAnswers)
     .where(
       and(
+        eq(textAnswers.instanceId, instance.instanceId),
         eq(textAnswers.activityId, activityId),
         "userId" in key
           ? eq(textAnswers.userId, key.userId)
@@ -307,12 +346,17 @@ export async function hasCloudAnswer(
   activityId: string,
   db: Db = getDb(),
 ): Promise<boolean> {
+  const instance = await requireInstance(access, activityId, db);
+  if (!instance) {
+    return false;
+  }
   const key = attendeeVoteKey(access);
   const [answer] = await db
     .select({ id: cloudAnswers.id })
     .from(cloudAnswers)
     .where(
       and(
+        eq(cloudAnswers.instanceId, instance.instanceId),
         eq(cloudAnswers.activityId, activityId),
         "userId" in key
           ? eq(cloudAnswers.userId, key.userId)

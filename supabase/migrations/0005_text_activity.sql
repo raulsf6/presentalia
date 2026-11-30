@@ -10,7 +10,6 @@
 -- A closed activity row, its answers, and any published ranking are read-only.
 -- Deleting an Auth user keeps the answer slot but replaces the body, so a
 -- published result keeps its shape while PII disappears.
-
 -- ------------------------------------------------------------
 -- Shared lifecycle
 -- ------------------------------------------------------------
@@ -24,9 +23,7 @@ ALTER TABLE public.activities
 DROP CONSTRAINT activities_status_check;
 
 ALTER TABLE public.activities
-ADD CONSTRAINT activities_status_check CHECK (
-  status IN ('draft', 'active', 'locked', 'closed')
-);
+ADD CONSTRAINT activities_status_check CHECK (status IN ('draft', 'active', 'locked', 'closed'));
 
 -- A talk has at most one live activity. `locked` still counts as live: its
 -- answers are final but its results are not published yet.
@@ -54,7 +51,10 @@ CREATE TABLE public.text_answers (
   user_id uuid REFERENCES auth.users (id) ON DELETE SET NULL,
   body text NOT NULL CHECK (length(trim(body)) BETWEEN 1 AND 500),
   created_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (user_id IS NOT NULL OR body = '[answer removed]')
+  CHECK (
+    user_id IS NOT NULL
+    OR body = '[answer removed]'
+  )
 );
 
 CREATE UNIQUE INDEX text_answers_activity_user_unique ON public.text_answers (activity_id, user_id);
@@ -70,7 +70,10 @@ CREATE TABLE public.text_ranking_runs (
   criteria_snapshot text NOT NULL,
   answer_count int NOT NULL CHECK (answer_count >= 0),
   error text,
-  summary text CHECK (summary IS NULL OR length(summary) <= 300),
+  summary text CHECK (
+    summary IS NULL
+    OR length(summary) <= 300
+  ),
   generation_id text,
   prompt_tokens int,
   completion_tokens int,
@@ -78,7 +81,10 @@ CREATE TABLE public.text_ranking_runs (
   finished_at timestamptz,
   published_at timestamptz,
   CHECK ((status = 'running') = (finished_at IS NULL)),
-  CHECK (published_at IS NULL OR status = 'succeeded')
+  CHECK (
+    published_at IS NULL
+    OR status = 'succeeded'
+  )
 );
 
 -- One in-flight run per activity: double clicks and stale retries are safe.
@@ -98,12 +104,21 @@ CREATE TABLE public.text_rankings (
   answer_id uuid NOT NULL REFERENCES public.text_answers (id) ON DELETE CASCADE,
   rank int,
   score int CHECK (score BETWEEN 0 AND 100),
-  rationale text CHECK (rationale IS NULL OR length(rationale) <= 200),
+  rationale text CHECK (
+    rationale IS NULL
+    OR length(rationale) <= 200
+  ),
   drop_reason text,
   PRIMARY KEY (run_id, answer_id),
   CHECK ((rank IS NULL) = (drop_reason IS NOT NULL)),
-  CHECK (rank IS NULL OR score IS NOT NULL),
-  CHECK (drop_reason IS NULL OR score IS NULL)
+  CHECK (
+    rank IS NULL
+    OR score IS NOT NULL
+  ),
+  CHECK (
+    drop_reason IS NULL
+    OR score IS NULL
+  )
 );
 
 CREATE UNIQUE INDEX text_rankings_one_per_rank ON public.text_rankings (run_id, rank)

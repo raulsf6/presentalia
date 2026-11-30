@@ -47,9 +47,14 @@ async function TalksContent() {
             </p>
           </div>
           {user.role !== "attendee" ? (
-            <Link href="/talks/new" className="btn btn-small shrink-0">
-              {t("talks.new")}
-            </Link>
+            <span className="flex shrink-0 items-center gap-2">
+              <Link href="/activities" className="btn btn-ghost btn-small">
+                {t("talks.inventoryLink")}
+              </Link>
+              <Link href="/talks/new" className="btn btn-small">
+                {t("talks.new")}
+              </Link>
+            </span>
           ) : null}
         </div>
 

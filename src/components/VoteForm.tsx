@@ -9,10 +9,12 @@ import { useT } from "@/components/I18nProvider";
 import { toErrorState, type ErrorState } from "@/lib/i18n/errors";
 
 export function VoteForm({
+  talkId,
   activityId,
   kind = "poll",
   options,
 }: {
+  talkId: string;
   activityId: string;
   kind?: "poll" | "quiz";
   options: { id: string; label: string }[];
@@ -30,7 +32,7 @@ export function VoteForm({
     if (!selected || pending || celebrating) return;
     setError(null);
     startTransition(async () => {
-      const result = await action(activityId, selected);
+      const result = await action(talkId, activityId, selected);
       if (!result.ok) {
         setError(
           toErrorState(

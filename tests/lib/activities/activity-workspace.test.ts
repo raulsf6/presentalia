@@ -227,7 +227,7 @@ describe("attendee vote checks", () => {
 
     await exec(
       pglite,
-      "insert into public.poll_votes (poll_id, user_id, option_id) values ($1, $2, $3)",
+      "insert into public.poll_votes (instance_id, poll_id, user_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [pollId, voter.id, optionIds[0]],
     );
 
@@ -248,7 +248,7 @@ describe("attendee vote checks", () => {
     );
     await exec(
       pglite,
-      "insert into public.poll_votes (poll_id, guest_id, option_id) values ($1, $2, $3)",
+      "insert into public.poll_votes (instance_id, poll_id, guest_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [pollId, guestId, optionIds[0]],
     );
 
@@ -267,7 +267,7 @@ describe("attendee vote checks", () => {
 
     await exec(
       pglite,
-      "insert into public.quiz_votes (quiz_id, user_id, option_id) values ($1, $2, $3)",
+      "insert into public.quiz_votes (instance_id, quiz_id, user_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [quizId, voter.id, optionIds[0]],
     );
 
@@ -287,7 +287,7 @@ describe("attendee vote checks", () => {
     await setStatus(pglite, activityId, "active");
     await exec(
       pglite,
-      "insert into public.text_answers (activity_id, user_id, body) values ($1, $2, $3)",
+      "insert into public.text_answers (instance_id, activity_id, user_id, body) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [activityId, voter.id, "Ship it"],
     );
 
@@ -309,7 +309,7 @@ describe("attendee vote checks", () => {
     await setStatus(pglite, activityId, "active");
     await exec(
       pglite,
-      "insert into public.cloud_answers (activity_id, user_id, body) values ($1, $2, $3)",
+      "insert into public.cloud_answers (instance_id, activity_id, user_id, body) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [activityId, voter.id, "Better onboarding"],
     );
 

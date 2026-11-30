@@ -1,6 +1,10 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { logServerError, logServerWarning, maskEmail } from "@/lib/platform/server-log";
+import {
+  logServerError,
+  logServerWarning,
+  maskEmail,
+} from "@/lib/platform/server-log";
 
 describe("maskEmail", () => {
   test("keeps the first character and the domain", () => {

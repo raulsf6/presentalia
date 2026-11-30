@@ -58,12 +58,20 @@ async function ActivitiesContent({
               {access.talk.name}
             </p>
           </div>
-          <Link
-            href={`/talks/${talkId}/activities/new`}
-            className="btn btn-small shrink-0"
-          >
-            {t("activities.new")}
-          </Link>
+          <span className="flex shrink-0 items-center gap-2">
+            <Link
+              href={`/activities?talk=${talkId}`}
+              className="btn btn-ghost btn-small"
+            >
+              {t("activities.fromInventory")}
+            </Link>
+            <Link
+              href={`/talks/${talkId}/activities/new`}
+              className="btn btn-small"
+            >
+              {t("activities.new")}
+            </Link>
+          </span>
         </div>
 
         <div className="flex flex-col gap-8">

@@ -2,17 +2,26 @@
 
 import { useActionState, useState } from "react";
 
+import { createLibraryQuizAction } from "@/actions/inventory";
 import { createQuizAction, type QuizActionResult } from "@/actions/quizzes";
 import { useT } from "@/components/I18nProvider";
 import { LoadingDots } from "@/components/LoadingDots";
 
 const initial: QuizActionResult = { ok: true };
 
-export function QuizForm({ talkId }: { talkId: string }) {
+/**
+ * The quiz creation form. Inside a talk (`talkId` set) it creates the
+ * definition plus its ready instance; without one it creates an unassigned
+ * definition in the creator's inventory.
+ */
+export function QuizForm({ talkId }: { talkId?: string }) {
   const t = useT();
   const [options, setOptions] = useState(["", ""]);
   const [correctIndex, setCorrectIndex] = useState<number | null>(null);
-  const action = createQuizAction.bind(null, talkId);
+  const action =
+    talkId === undefined
+      ? createLibraryQuizAction
+      : createQuizAction.bind(null, talkId);
   const [state, formAction, pending] = useActionState(action, initial);
 
   function removeOption(index: number) {

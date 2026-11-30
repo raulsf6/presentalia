@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/activities/results-access", () => ({
   getActivityTalkAccess: mocks.getActivityTalkAccess,
+  requiredTalkIdParam: (request: Request) =>
+    new URL(request.url).searchParams.get("talkId"),
 }));
 vi.mock("@/lib/activities/text-results", () => ({
   loadTextResults: mocks.loadTextResults,
@@ -26,7 +28,9 @@ const memberAccess = {
   talk: { id: "talk-1" },
 };
 
-function request(url = "http://localhost/api/text/activity-1/results") {
+function request(
+  url = "http://localhost/api/text/activity-1/results?talkId=talk-1",
+) {
   return new Request(url);
 }
 

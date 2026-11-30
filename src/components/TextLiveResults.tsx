@@ -24,8 +24,11 @@ export function TextLiveResults({
     initial,
     url:
       endpoint ??
-      `/api/text/${initial.activity.id}/results${projector ? "?display=projector" : ""}`,
+      `/api/text/${initial.activity.id}/results?talkId=${initial.activity.talkId}${
+        projector ? "&display=projector" : ""
+      }`,
     isActive: textIsLive,
+    talkId: initial.activity.talkId,
     activityId: initial.activity.id,
   });
 

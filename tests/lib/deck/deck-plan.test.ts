@@ -36,11 +36,10 @@ async function placements(
 ): Promise<{ activityId: string; afterSlide: number; position: number }[]> {
   const rows = await exec(
     pglite,
-    `select d.activity_id, d.after_slide, d.position
-     from public.talk_deck_activities d
-     join public.activities a on a.id = d.activity_id
-     where a.talk_id = $1
-     order by d.after_slide, d.position`,
+    `select activity_id, after_slide, position
+     from public.talk_activities
+     where talk_id = $1 and after_slide is not null
+     order by after_slide, position`,
     [talkId],
   );
   return rows.map((row) => ({
@@ -135,7 +134,7 @@ describe("saveDeckPlan", () => {
     const talkId = await newTalk();
     const live = await seedPoll(pglite, talkId);
     await pglite.query(
-      "update public.activities set status = 'active', launched_at = now() where id = $1",
+      "update public.talk_activities set status = 'active', launched_at = now() where activity_id = $1",
       [live.pollId],
     );
 
@@ -156,7 +155,7 @@ describe("saveDeckPlan", () => {
     const live = await seedPoll(pglite, talkId);
     await placeActivity(pglite, live.pollId, 2);
     await pglite.query(
-      "update public.activities set status = 'active', launched_at = now() where id = $1",
+      "update public.talk_activities set status = 'active', launched_at = now() where activity_id = $1",
       [live.pollId],
     );
 
@@ -240,8 +239,8 @@ describe("loadDeckPlan", () => {
     const talkId = await newTalk();
     const ready = await seedPoll(pglite, talkId);
     const closed = await seedPoll(pglite, talkId, { options: ["C", "D"] });
-    await setStatus(pglite, closed.pollId, "closed");
     await placeActivity(pglite, closed.pollId, 2);
+    await setStatus(pglite, closed.pollId, "closed");
 
     const plan = await loadDeckPlan(talkId, db);
 

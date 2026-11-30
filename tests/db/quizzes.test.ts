@@ -67,8 +67,7 @@ describe("quiz migration", () => {
     );
     const rejected = await attempt(
       f.db,
-      "insert into public.activities (talk_id, type) values ($1, 'trivia')",
-      [f.talkId],
+      "insert into public.activities (type) values ('trivia')",
     );
 
     expect(stored[0]?.type).toBe("quiz");
@@ -107,10 +106,11 @@ describe("quiz migration", () => {
     const rows = await exec(
       f.db,
       `select a.type, coalesce(p.question, q.question) as question
-       from public.activities a
+       from public.talk_activities ta
+       join public.activities a on a.id = ta.activity_id
        left join public.polls p on p.activity_id = a.id
        left join public.quizzes q on q.activity_id = a.id
-       where a.talk_id = $1
+       where ta.talk_id = $1
        order by a.type`,
       [f.talkId],
     );
@@ -154,13 +154,13 @@ describe("quiz voting", () => {
     await setStatus(f.db, f.quizId, "active");
     await exec(
       f.db,
-      "insert into public.quiz_votes (quiz_id, user_id, option_id) values ($1, $2, $3)",
+      "insert into public.quiz_votes (instance_id, quiz_id, user_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [f.quizId, f.member.id, f.optionIds[0]],
     );
 
     const counts = await exec(
       f.db,
-      "select option_id, votes from public.quiz_vote_counts where quiz_id = $1",
+      "select option_id, votes from public.quiz_vote_counts where quiz_id = $1 and instance_id = (select id from public.talk_activities where activity_id = $1 limit 1)",
       [f.quizId],
     );
     expect(counts).toHaveLength(1);
@@ -173,12 +173,12 @@ describe("quiz voting", () => {
     await setStatus(f.db, f.quizId, "active");
     await exec(
       f.db,
-      "insert into public.quiz_votes (quiz_id, user_id, option_id) values ($1, $2, $3)",
+      "insert into public.quiz_votes (instance_id, quiz_id, user_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [f.quizId, f.member.id, f.optionIds[0]],
     );
     const error = await attempt(
       f.db,
-      "insert into public.quiz_votes (quiz_id, user_id, option_id) values ($1, $2, $3)",
+      "insert into public.quiz_votes (instance_id, quiz_id, user_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [f.quizId, f.member.id, f.optionIds[1]],
     );
 
@@ -192,18 +192,18 @@ describe("quiz voting", () => {
     await setStatus(f.db, f.quizId, "active");
     await exec(
       f.db,
-      "insert into public.quiz_votes (quiz_id, user_id, option_id) values ($1, $2, $3)",
+      "insert into public.quiz_votes (instance_id, quiz_id, user_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [f.quizId, f.member.id, f.optionIds[0]],
     );
     await exec(
       f.db,
-      "insert into public.quiz_votes (quiz_id, user_id, option_id) values ($1, $2, $3)",
+      "insert into public.quiz_votes (instance_id, quiz_id, user_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [f.quizId, f.member2.id, f.optionIds[1]],
     );
 
     const counts = await exec(
       f.db,
-      "select option_id, votes from public.quiz_vote_counts where quiz_id = $1 order by option_id",
+      "select option_id, votes from public.quiz_vote_counts where quiz_id = $1 and instance_id = (select id from public.talk_activities where activity_id = $1 limit 1) order by option_id",
       [f.quizId],
     );
     const total = counts.reduce((sum, row) => sum + Number(row.votes), 0);
@@ -216,7 +216,7 @@ describe("quiz voting", () => {
     await setStatus(f.db, f.quizId, "active");
     await exec(
       f.db,
-      "insert into public.quiz_votes (quiz_id, user_id, option_id) values ($1, $2, $3)",
+      "insert into public.quiz_votes (instance_id, quiz_id, user_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [f.quizId, f.member.id, f.optionIds[0]],
     );
 
@@ -239,13 +239,13 @@ describe("quiz activity lifecycle", () => {
 
     const error = await attempt(
       f.db,
-      `update public.activities set status = 'active', launched_at = now()
-       where id = $1`,
+      `update public.talk_activities set status = 'active', launched_at = now()
+       where activity_id = $1`,
       [f.quizId],
     );
 
     expect(error?.message).toMatch(
-      /duplicate key value violates unique constraint "activities_one_active_per_talk"/,
+      /duplicate key value violates unique constraint "talk_activities_one_live"/,
     );
   });
 });

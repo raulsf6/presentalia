@@ -89,8 +89,8 @@ async function vote(
   optionId: string,
 ): Promise<void> {
   await f.pglite.query(
-    `insert into public.quiz_votes (quiz_id, user_id, option_id)
-     values ($1, $2, $3)`,
+    `insert into public.quiz_votes (instance_id, quiz_id, user_id, option_id)
+     values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)`,
     [f.quizId, user.id, optionId],
   );
 }
@@ -301,13 +301,13 @@ describe("loadQuizResults", () => {
     expect(fresh?.total).toBe(2);
   });
 
-  test("does not serve a deleted quiz from cache", async () => {
+  test("does not serve a removed assignment from cache", async () => {
     const f = await setup();
     await loadQuizResults(f.quizId, f.managerAccess, { db: f.db });
 
-    await f.pglite.query("delete from public.activities where id = $1", [
-      f.quizId,
-    ]);
+    // Removing the talk takes its instances with it; a cached payload must
+    // never outlive the assignment it belonged to.
+    await f.pglite.query("delete from public.talks where id = $1", [f.talkId]);
 
     await expect(
       loadQuizResults(f.quizId, f.managerAccess, { db: f.db }),

@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 import { getDb } from "@/db";
-import { activities, pollOptions, pollVotes, polls } from "@/db/schema";
+import { pollOptions, pollVotes } from "@/db/schema";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
 import { isUniqueViolation } from "@/lib/platform/db-errors";
 import { publishActivityResultsChanged } from "@/lib/platform/live-event-bus";
 import { resolveTalkAttendee } from "@/lib/talks/membership";
@@ -13,41 +14,28 @@ import type { ActionFailure } from "@/lib/i18n/errors";
 
 export type VoteResult = { ok: true; talkId?: string } | ActionFailure;
 
-/** Submit an attendee's one immutable choice for an active poll. */
+/** Submit an attendee's one immutable choice for the talk's active instance. */
 export async function submitVoteAction(
+  talkId: string,
   pollId: string,
   optionId: string,
 ): Promise<VoteResult> {
-  const db = getDb();
-  const [pollRef] = await db
-    .select({ talkId: activities.talkId })
-    .from(activities)
-    .innerJoin(polls, eq(polls.activityId, activities.id))
-    .where(eq(activities.id, pollId))
-    .limit(1);
-  if (!pollRef) {
-    return { ok: false, errorKey: "errors.poll.noAccess" };
-  }
-
-  const attendee = await resolveTalkAttendee(pollRef.talkId);
+  const attendee = await resolveTalkAttendee(talkId);
   if (!attendee) {
     return { ok: false, errorKey: "errors.poll.noAccess" };
   }
 
+  const db = getDb();
   let outcome: { ok: true; talkId: string } | ActionFailure;
   try {
     outcome = await db.transaction(async (tx) => {
-      const [poll] = await tx
-        .select({ status: activities.status, talkId: activities.talkId })
-        .from(activities)
-        .innerJoin(polls, eq(polls.activityId, activities.id))
-        .where(eq(activities.id, pollId))
-        .limit(1)
-        .for("share", { of: activities });
-      if (!poll) {
+      const instance = await loadTalkActivity(talkId, pollId, tx, {
+        lock: "share",
+      });
+      if (!instance) {
         return { ok: false, errorKey: "errors.poll.noAccess" };
       }
-      if (!canVote(poll.status as "ready" | "active" | "closed")) {
+      if (!canVote(instance.status)) {
         return { ok: false, errorKey: "errors.poll.notOpen" };
       }
 
@@ -64,12 +52,13 @@ export async function submitVoteAction(
       }
 
       await tx.insert(pollVotes).values({
+        instanceId: instance.instanceId,
         pollId,
         userId: attendee.kind === "member" ? attendee.user.id : null,
         guestId: attendee.kind === "guest" ? attendee.guest.id : null,
         optionId,
       });
-      return { ok: true, talkId: poll.talkId };
+      return { ok: true, talkId };
     });
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -81,10 +70,10 @@ export async function submitVoteAction(
     return outcome;
   }
 
-  revalidatePath(`/talks/${outcome.talkId}/activities/${pollId}`);
-  revalidatePath(`/talks/${outcome.talkId}/activities/${pollId}/results`);
-  await publishActivityResultsChanged(outcome.talkId, pollId);
+  revalidatePath(`/talks/${talkId}/activities/${pollId}`);
+  revalidatePath(`/talks/${talkId}/activities/${pollId}/results`);
+  await publishActivityResultsChanged(talkId, pollId);
   // The client navigates to the results after playing the vote celebration,
   // so success returns the talk id instead of redirecting here.
-  return { ok: true, talkId: outcome.talkId };
+  return { ok: true, talkId };
 }

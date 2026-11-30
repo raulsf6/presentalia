@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { ActivityAdminControls } from "@/components/ActivityAdminControls";
 import { ActivityTypeBadge } from "@/components/ActivityTypeBadge";
+import { CloneTalkButton } from "@/components/CloneTalkButton";
 import { DeleteTalkButton } from "@/components/DeleteTalkButton";
 import { I18nProvider } from "@/components/I18nProvider";
 import { LiveActivityRefresh } from "@/components/LiveActivityRefresh";
@@ -97,13 +98,18 @@ async function TalkContent({
               </p>
             ) : null}
           </div>
-          {manager && talk.isPublic ? (
-            <Link
-              href={`/talks/${talkId}/join-qr`}
-              className="btn btn-ghost btn-small shrink-0"
-            >
-              {t("talk.joinQr")}
-            </Link>
+          {manager ? (
+            <span className="flex shrink-0 items-center gap-2">
+              <CloneTalkButton talkId={talkId} />
+              {talk.isPublic ? (
+                <Link
+                  href={`/talks/${talkId}/join-qr`}
+                  className="btn btn-ghost btn-small"
+                >
+                  {t("talk.joinQr")}
+                </Link>
+              ) : null}
+            </span>
           ) : null}
         </div>
         {talk.description ? (
@@ -179,6 +185,7 @@ async function TalkContent({
                       </span>
                     </span>
                     <ActivityAdminControls
+                      talkId={talkId}
                       activityId={activity.id}
                       kind={activityKind(activity.type)}
                       status="ready"

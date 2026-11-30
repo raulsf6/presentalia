@@ -112,7 +112,7 @@ describe("createLiveEventBus", () => {
     const talkListener = vi.fn();
     const activityListener = vi.fn();
     bus.subscribe("talk-1", talkListener);
-    bus.subscribeToActivityResults("activity-1", activityListener);
+    bus.subscribeToActivityResults("talk-1", "activity-1", activityListener);
     await flush();
     talkListener.mockClear();
     activityListener.mockClear();
@@ -139,7 +139,7 @@ describe("createLiveEventBus", () => {
     const talkListener = vi.fn();
     const activityListener = vi.fn();
     bus.subscribe("talk-1", talkListener);
-    bus.subscribeToActivityResults("activity-1", activityListener);
+    bus.subscribeToActivityResults("talk-1", "activity-1", activityListener);
     await flush();
     talkListener.mockClear();
     activityListener.mockClear();

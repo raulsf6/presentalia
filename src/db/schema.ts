@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -107,47 +108,68 @@ export const talkRoster = pgTable(
 );
 
 /**
- * Shared activity lifecycle. `type` names the activity module that owns the
- * type-specific data; polls were the first module. One activity may be
- * active per talk at a time.
+ * Reusable activity definition owned by a user. `type` names the activity
+ * module that owns the type-specific data. Assigning a definition to a talk
+ * creates a `talk_activities` instance; the lifecycle lives there, and the
+ * definition freezes once any instance has left `ready`.
  */
 export const activities = pgTable(
   "activities",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** The user whose inventory this definition belongs to. */
+    ownerUserId: uuid("owner_user_id").references(() => appUsers.id, {
+      onDelete: "set null",
+    }),
+    type: text("type").notNull().default("poll"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("activities_owner_idx").on(table.ownerUserId)],
+);
+
+/**
+ * One assignment of an activity definition to a talk: the instance carries
+ * the per-talk lifecycle (`ready` -> `active` -> `locked` -> `closed`) and the
+ * deck placement. Placement columns are set together or null together
+ * (null = unplaced); at most one instance may be active or locked per talk.
+ */
+export const talkActivities = pgTable(
+  "talk_activities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
     talkId: uuid("talk_id")
       .notNull()
       .references(() => talks.id, { onDelete: "cascade" }),
-    type: text("type").notNull().default("poll"),
+    activityId: uuid("activity_id")
+      .notNull()
+      .references(() => activities.id, { onDelete: "cascade" }),
     status: text("status").notNull().default("ready"),
     launchedAt: timestamp("launched_at", { withTimezone: true }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
+    /** The gap this instance sits in: "after page N", ordered within it. */
+    afterSlide: integer("after_slide"),
+    position: integer("position"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
-    uniqueIndex("activities_one_active_per_talk")
+    uniqueIndex("talk_activities_talk_activity_unique").on(
+      table.talkId,
+      table.activityId,
+    ),
+    uniqueIndex("talk_activities_id_activity_unique").on(
+      table.id,
+      table.activityId,
+    ),
+    uniqueIndex("talk_activities_one_live")
       .on(table.talkId)
-      .where(sql`status = 'active'`),
-    index("activities_talk_id_idx").on(table.talkId),
+      .where(sql`status IN ('active', 'locked')`),
+    index("talk_activities_activity_idx").on(table.activityId),
   ],
 );
-
-/**
- * An activity's place in a talk's deck: "after page N", ordered within its gap.
- * The primary key makes one placement per activity a constraint.
- */
-export const talkDeckActivities = pgTable("talk_deck_activities", {
-  activityId: uuid("activity_id")
-    .primaryKey()
-    .references(() => activities.id, { onDelete: "cascade" }),
-  afterSlide: integer("after_slide").notNull(),
-  position: integer("position").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
 
 export const polls = pgTable("polls", {
   activityId: uuid("activity_id")
@@ -166,13 +188,14 @@ export const pollOptions = pgTable("poll_options", {
   position: integer("position").notNull().default(0),
 });
 
-// One immutable vote per attendee per poll (primary key). user_id's foreign
-// key to auth.users exists in the migration; it is omitted here because the
-// auth schema is not part of this app mapping. Voter emails are resolved from
-// app_users by user_id rather than stored on the vote.
+// One immutable vote per attendee per poll per instance (primary key).
+// user_id's foreign key to auth.users exists in the migration; it is omitted
+// here because the auth schema is not part of this app mapping. Voter emails
+// are resolved from app_users by user_id rather than stored on the vote.
 export const pollVotes = pgTable(
   "poll_votes",
   {
+    instanceId: uuid("instance_id").notNull(),
     pollId: uuid("poll_id")
       .notNull()
       .references(() => polls.activityId, { onDelete: "cascade" }),
@@ -190,13 +213,21 @@ export const pollVotes = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.pollId, table.voterKey] })],
+  (table) => [
+    primaryKey({ columns: [table.instanceId, table.pollId, table.voterKey] }),
+    foreignKey({
+      columns: [table.instanceId, table.pollId],
+      foreignColumns: [talkActivities.id, talkActivities.activityId],
+      name: "poll_votes_talk_activity_fkey",
+    }).onDelete("cascade"),
+  ],
 );
 
 // Pre-aggregated counts maintained by a trigger in the migration.
 export const pollVoteCounts = pgTable(
   "poll_vote_counts",
   {
+    instanceId: uuid("instance_id").notNull(),
     pollId: uuid("poll_id")
       .notNull()
       .references(() => polls.activityId, { onDelete: "cascade" }),
@@ -205,7 +236,14 @@ export const pollVoteCounts = pgTable(
       .references(() => pollOptions.id, { onDelete: "cascade" }),
     votes: bigint("votes", { mode: "number" }).notNull().default(0),
   },
-  (table) => [primaryKey({ columns: [table.pollId, table.optionId] })],
+  (table) => [
+    primaryKey({ columns: [table.instanceId, table.pollId, table.optionId] }),
+    foreignKey({
+      columns: [table.instanceId, table.pollId],
+      foreignColumns: [talkActivities.id, talkActivities.activityId],
+      name: "poll_vote_counts_talk_activity_fkey",
+    }).onDelete("cascade"),
+  ],
 );
 
 /**
@@ -239,13 +277,14 @@ export const quizOptions = pgTable(
   ],
 );
 
-// One immutable vote per attendee per quiz (primary key). user_id's foreign
-// key to auth.users exists in the migration; it is omitted here because the
-// auth schema is not part of this app mapping. Voter emails are resolved from
-// app_users by user_id rather than stored on the vote.
+// One immutable vote per attendee per quiz per instance (primary key).
+// user_id's foreign key to auth.users exists in the migration; it is omitted
+// here because the auth schema is not part of this app mapping. Voter emails
+// are resolved from app_users by user_id rather than stored on the vote.
 export const quizVotes = pgTable(
   "quiz_votes",
   {
+    instanceId: uuid("instance_id").notNull(),
     quizId: uuid("quiz_id")
       .notNull()
       .references(() => quizzes.activityId, { onDelete: "cascade" }),
@@ -263,13 +302,21 @@ export const quizVotes = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.quizId, table.voterKey] })],
+  (table) => [
+    primaryKey({ columns: [table.instanceId, table.quizId, table.voterKey] }),
+    foreignKey({
+      columns: [table.instanceId, table.quizId],
+      foreignColumns: [talkActivities.id, talkActivities.activityId],
+      name: "quiz_votes_talk_activity_fkey",
+    }).onDelete("cascade"),
+  ],
 );
 
 // Pre-aggregated counts maintained by a trigger in the migration.
 export const quizVoteCounts = pgTable(
   "quiz_vote_counts",
   {
+    instanceId: uuid("instance_id").notNull(),
     quizId: uuid("quiz_id")
       .notNull()
       .references(() => quizzes.activityId, { onDelete: "cascade" }),
@@ -278,7 +325,14 @@ export const quizVoteCounts = pgTable(
       .references(() => quizOptions.id, { onDelete: "cascade" }),
     votes: bigint("votes", { mode: "number" }).notNull().default(0),
   },
-  (table) => [primaryKey({ columns: [table.quizId, table.optionId] })],
+  (table) => [
+    primaryKey({ columns: [table.instanceId, table.quizId, table.optionId] }),
+    foreignKey({
+      columns: [table.instanceId, table.quizId],
+      foreignColumns: [talkActivities.id, talkActivities.activityId],
+      name: "quiz_vote_counts_talk_activity_fkey",
+    }).onDelete("cascade"),
+  ],
 );
 
 /**
@@ -301,6 +355,7 @@ export const textAnswers = pgTable(
   "text_answers",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    instanceId: uuid("instance_id").notNull(),
     activityId: uuid("activity_id")
       .notNull()
       .references(() => textActivities.activityId, { onDelete: "cascade" }),
@@ -314,14 +369,21 @@ export const textAnswers = pgTable(
       .defaultNow(),
   },
   (table) => [
-    uniqueIndex("text_answers_activity_user_unique").on(
+    foreignKey({
+      columns: [table.instanceId, table.activityId],
+      foreignColumns: [talkActivities.id, talkActivities.activityId],
+      name: "text_answers_talk_activity_fkey",
+    }).onDelete("cascade"),
+    uniqueIndex("text_answers_instance_activity_user_unique").on(
+      table.instanceId,
       table.activityId,
       table.userId,
     ),
-    uniqueIndex("text_answers_activity_guest_unique")
-      .on(table.activityId, table.guestId)
+    uniqueIndex("text_answers_instance_activity_guest_unique")
+      .on(table.instanceId, table.activityId, table.guestId)
       .where(sql`guest_id IS NOT NULL`),
-    index("text_answers_activity_idx").on(
+    index("text_answers_instance_activity_idx").on(
+      table.instanceId,
       table.activityId,
       table.createdAt,
       table.id,
@@ -333,6 +395,7 @@ export const textRankingRuns = pgTable(
   "text_ranking_runs",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    instanceId: uuid("instance_id").notNull(),
     activityId: uuid("activity_id")
       .notNull()
       .references(() => textActivities.activityId, { onDelete: "cascade" }),
@@ -353,11 +416,16 @@ export const textRankingRuns = pgTable(
     publishedAt: timestamp("published_at", { withTimezone: true }),
   },
   (table) => [
+    foreignKey({
+      columns: [table.instanceId, table.activityId],
+      foreignColumns: [talkActivities.id, talkActivities.activityId],
+      name: "text_ranking_runs_talk_activity_fkey",
+    }).onDelete("cascade"),
     uniqueIndex("text_ranking_runs_one_running")
-      .on(table.activityId)
+      .on(table.instanceId, table.activityId)
       .where(sql`status = 'running'`),
     uniqueIndex("text_ranking_runs_one_published")
-      .on(table.activityId)
+      .on(table.instanceId, table.activityId)
       .where(sql`published_at IS NOT NULL`),
   ],
 );
@@ -402,6 +470,7 @@ export const cloudAnswers = pgTable(
   "cloud_answers",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    instanceId: uuid("instance_id").notNull(),
     activityId: uuid("activity_id")
       .notNull()
       .references(() => cloudActivities.activityId, { onDelete: "cascade" }),
@@ -415,14 +484,21 @@ export const cloudAnswers = pgTable(
       .defaultNow(),
   },
   (table) => [
-    uniqueIndex("cloud_answers_activity_user_unique").on(
+    foreignKey({
+      columns: [table.instanceId, table.activityId],
+      foreignColumns: [talkActivities.id, talkActivities.activityId],
+      name: "cloud_answers_talk_activity_fkey",
+    }).onDelete("cascade"),
+    uniqueIndex("cloud_answers_instance_activity_user_unique").on(
+      table.instanceId,
       table.activityId,
       table.userId,
     ),
-    uniqueIndex("cloud_answers_activity_guest_unique")
-      .on(table.activityId, table.guestId)
+    uniqueIndex("cloud_answers_instance_activity_guest_unique")
+      .on(table.instanceId, table.activityId, table.guestId)
       .where(sql`guest_id IS NOT NULL`),
-    index("cloud_answers_activity_idx").on(
+    index("cloud_answers_instance_activity_idx").on(
+      table.instanceId,
       table.activityId,
       table.createdAt,
       table.id,
@@ -434,7 +510,7 @@ export type TalkRow = typeof talks.$inferSelect;
 export type TalkGuestRow = typeof talkGuests.$inferSelect;
 export type TalkRosterRow = typeof talkRoster.$inferSelect;
 export type ActivityRow = typeof activities.$inferSelect;
-export type TalkDeckActivityRow = typeof talkDeckActivities.$inferSelect;
+export type TalkActivityRow = typeof talkActivities.$inferSelect;
 export type PollRow = typeof polls.$inferSelect;
 export type PollOptionRow = typeof pollOptions.$inferSelect;
 export type PollVoteRow = typeof pollVotes.$inferSelect;

@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 
+import { createLibraryCloudAction } from "@/actions/inventory";
 import {
   createCloudActivityAction,
   type CloudActionResult,
@@ -12,9 +13,17 @@ import { CLOUD_PROMPT_MAX_LENGTH } from "@/lib/activities/cloud-activity";
 
 const initial: CloudActionResult = { ok: true };
 
-export function CloudForm({ talkId }: { talkId: string }) {
+/**
+ * The idea cloud creation form. Inside a talk (`talkId` set) it creates the
+ * definition plus its ready instance; without one it creates an unassigned
+ * definition in the creator's inventory.
+ */
+export function CloudForm({ talkId }: { talkId?: string }) {
   const t = useT();
-  const action = createCloudActivityAction.bind(null, talkId);
+  const action =
+    talkId === undefined
+      ? createLibraryCloudAction
+      : createCloudActivityAction.bind(null, talkId);
   const [state, formAction, pending] = useActionState(action, initial);
 
   return (

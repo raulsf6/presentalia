@@ -234,9 +234,9 @@ describe("talkEventsUrl", () => {
 });
 
 describe("activityResultsEventsUrl", () => {
-  test("encodes the activity id", () => {
-    expect(activityResultsEventsUrl("a/b c")).toBe(
-      "/api/activities/a%2Fb%20c/events",
+  test("encodes the talk and activity ids", () => {
+    expect(activityResultsEventsUrl("t/1", "a/b c")).toBe(
+      "/api/activities/a%2Fb%20c/events?talkId=t%2F1",
     );
   });
 });

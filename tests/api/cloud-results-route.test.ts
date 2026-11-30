@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/activities/results-access", () => ({
   getActivityTalkAccess: mocks.getActivityTalkAccess,
+  requiredTalkIdParam: (request: Request) =>
+    new URL(request.url).searchParams.get("talkId"),
 }));
 vi.mock("@/lib/activities/cloud-results", () => ({
   loadCloudResults: mocks.loadCloudResults,
@@ -27,7 +29,9 @@ const memberAccess = {
 };
 
 function request() {
-  return new Request("http://localhost/api/cloud/activity-1/results");
+  return new Request(
+    "http://localhost/api/cloud/activity-1/results?talkId=talk-1",
+  );
 }
 
 function payload(overrides: Record<string, unknown> = {}) {

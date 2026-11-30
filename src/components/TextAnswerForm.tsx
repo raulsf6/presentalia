@@ -9,9 +9,11 @@ import { ANSWER_MAX_LENGTH } from "@/lib/activities/text-activity";
 import { toErrorState, type ErrorState } from "@/lib/i18n/errors";
 
 export function TextAnswerForm({
+  talkId,
   activityId,
   criteria,
 }: {
+  talkId: string;
   activityId: string;
   criteria: string;
 }) {
@@ -27,7 +29,7 @@ export function TextAnswerForm({
     if (!body.trim() || pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await submitTextAnswerAction(activityId, body);
+      const result = await submitTextAnswerAction(talkId, activityId, body);
       if (!result.ok) {
         setError(toErrorState(result, "errors.text.notAccepting"));
         return;

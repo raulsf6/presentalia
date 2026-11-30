@@ -30,24 +30,29 @@ async function place(
 ): Promise<{ message: string } | null> {
   return attempt(
     db,
-    `insert into public.talk_deck_activities (activity_id, after_slide, position)
-     values ($1, $2, $3)`,
+    `update public.talk_activities set after_slide = $2, position = $3
+     where activity_id = $1`,
     [activityId, afterSlide, position],
   );
 }
 
-describe("activity status: ready replaces draft", () => {
-  test("a new activity is created ready", async () => {
+describe("instance status: ready replaces draft", () => {
+  test("a new assignment is created ready", async () => {
     const talkId = await newTalk();
     const id = crypto.randomUUID();
     await exec(
       db,
-      `insert into public.activities (id, talk_id, type) values ($1, $2, 'poll')`,
-      [id, talkId],
+      `insert into public.activities (id, type) values ($1, 'poll')`,
+      [id],
+    );
+    await exec(
+      db,
+      `insert into public.talk_activities (talk_id, activity_id) values ($1, $2)`,
+      [talkId, id],
     );
     const [row] = await exec(
       db,
-      "select status from public.activities where id = $1",
+      "select status from public.talk_activities where activity_id = $1",
       [id],
     );
     expect(row).toEqual({ status: "ready" });
@@ -55,13 +60,19 @@ describe("activity status: ready replaces draft", () => {
 
   test("draft is no longer a valid status", async () => {
     const talkId = await newTalk();
+    const id = crypto.randomUUID();
+    await exec(
+      db,
+      `insert into public.activities (id, type) values ($1, 'poll')`,
+      [id],
+    );
     const failure = await attempt(
       db,
-      `insert into public.activities (id, talk_id, type, status)
-       values ($1, $2, 'poll', 'draft')`,
-      [crypto.randomUUID(), talkId],
+      `insert into public.talk_activities (talk_id, activity_id, status)
+       values ($1, $2, 'draft')`,
+      [talkId, id],
     );
-    expect(failure?.message).toMatch(/activities_status_check/);
+    expect(failure?.message).toMatch(/talk_activities_status_check/);
   });
 
   test("ready -> active is allowed and active -> ready is not", async () => {
@@ -69,19 +80,19 @@ describe("activity status: ready replaces draft", () => {
     const { pollId } = await seedPoll(db, talkId);
     await exec(
       db,
-      "update public.activities set status = 'active' where id = $1",
+      "update public.talk_activities set status = 'active' where activity_id = $1",
       [pollId],
     );
     const backwards = await attempt(
       db,
-      "update public.activities set status = 'ready' where id = $1",
+      "update public.talk_activities set status = 'ready' where activity_id = $1",
       [pollId],
     );
     expect(backwards?.message).toMatch(/invalid activity status transition/);
   });
 });
 
-describe("talk_deck_activities", () => {
+describe("placements on the instance", () => {
   test("stores a placement after a slide", async () => {
     const talkId = await newTalk();
     const { pollId } = await seedPoll(db, talkId);
@@ -89,33 +100,31 @@ describe("talk_deck_activities", () => {
 
     const [row] = await exec(
       db,
-      `select activity_id, after_slide, position
-       from public.talk_deck_activities where activity_id = $1`,
+      `select after_slide, position from public.talk_activities where activity_id = $1`,
       [pollId],
     );
-    expect(row).toEqual({
-      activity_id: pollId,
-      after_slide: 7,
-      position: 0,
-    });
-  });
-
-  test("an activity can only be placed once", async () => {
-    const talkId = await newTalk();
-    const { pollId } = await seedPoll(db, talkId);
-    await place(pollId, 3);
-    const failure = await place(pollId, 5);
-    expect(failure?.message).toMatch(/talk_deck_activities_pkey/);
+    expect(row).toEqual({ after_slide: 7, position: 0 });
   });
 
   test("a placement cannot sit before the first slide", async () => {
     const talkId = await newTalk();
     const { pollId } = await seedPoll(db, talkId);
     const failure = await place(pollId, 0);
-    expect(failure?.message).toMatch(/talk_deck_activities_after_slide_check/);
+    expect(failure?.message).toMatch(/talk_activities_after_slide_check/);
   });
 
-  test("deleting the activity removes its placement", async () => {
+  test("a placement cannot set a slide without a position", async () => {
+    const talkId = await newTalk();
+    const { pollId } = await seedPoll(db, talkId);
+    const failure = await attempt(
+      db,
+      "update public.talk_activities set after_slide = 2 where activity_id = $1",
+      [pollId],
+    );
+    expect(failure?.message).toMatch(/talk_activities.*_check/);
+  });
+
+  test("deleting the definition removes its assignment and placement", async () => {
     const talkId = await newTalk();
     const { pollId } = await seedPoll(db, talkId);
     await place(pollId, 2);
@@ -124,7 +133,7 @@ describe("talk_deck_activities", () => {
 
     const rows = await exec(
       db,
-      "select 1 from public.talk_deck_activities where activity_id = $1",
+      "select 1 from public.talk_activities where activity_id = $1",
       [pollId],
     );
     expect(rows).toEqual([]);

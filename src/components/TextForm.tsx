@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 
+import { createLibraryTextAction } from "@/actions/inventory";
 import {
   createTextActivityAction,
   type TextActionResult,
@@ -11,9 +12,17 @@ import { LoadingDots } from "@/components/LoadingDots";
 
 const initial: TextActionResult = { ok: true };
 
-export function TextForm({ talkId }: { talkId: string }) {
+/**
+ * The text activity creation form. Inside a talk (`talkId` set) it creates
+ * the definition plus its ready instance; without one it creates an
+ * unassigned definition in the creator's inventory.
+ */
+export function TextForm({ talkId }: { talkId?: string }) {
   const t = useT();
-  const action = createTextActivityAction.bind(null, talkId);
+  const action =
+    talkId === undefined
+      ? createLibraryTextAction
+      : createTextActivityAction.bind(null, talkId);
   const [state, formAction, pending] = useActionState(action, initial);
 
   return (

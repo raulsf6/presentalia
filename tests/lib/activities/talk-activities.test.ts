@@ -30,6 +30,7 @@ describe("loadTalkActivities", () => {
     expect(first).toEqual([
       {
         id: pollId,
+        instanceId: expect.any(String),
         type: "poll",
         status: "ready",
         question: "Which framework wins?",

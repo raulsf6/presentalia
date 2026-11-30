@@ -74,7 +74,8 @@ async function answer(
 ) {
   const id = crypto.randomUUID();
   await f.pglite.query(
-    "insert into public.text_answers (id, activity_id, user_id, body) values ($1, $2, $3, $4)",
+    `insert into public.text_answers (id, instance_id, activity_id, user_id, body)
+     values ($1, (select id from public.talk_activities where activity_id = $2 limit 1), $2, $3, $4)`,
     [id, f.activityId, user.id, body],
   );
   return id;
@@ -92,9 +93,10 @@ async function publishedRanking(
   const runId = crypto.randomUUID();
   await f.pglite.query(
     `insert into public.text_ranking_runs
-       (id, activity_id, status, model, prompt_version, criteria_snapshot,
+       (id, instance_id, activity_id, status, model, prompt_version, criteria_snapshot,
         answer_count, summary, finished_at, published_at)
-     values ($1, $2, 'succeeded', 'openai/test', 'text-ranking-v1',
+     values ($1, (select id from public.talk_activities where activity_id = $2 limit 1),
+             $2, 'succeeded', 'openai/test', 'text-ranking-v1',
              'Most actionable', $3, 'Ship the small thing first.', now(), now())`,
     [runId, f.activityId, rows.length],
   );
@@ -156,8 +158,9 @@ describe("loadTextResults", () => {
     await setStatus(f.pglite, f.activityId, "locked");
     await f.pglite.query(
       `insert into public.text_ranking_runs
-         (activity_id, prompt_version, criteria_snapshot, answer_count)
-       values ($1, 'text-ranking-v1', 'Most actionable', 2)`,
+         (instance_id, activity_id, prompt_version, criteria_snapshot, answer_count)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1),
+               $1, 'text-ranking-v1', 'Most actionable', 2)`,
       [f.activityId],
     );
 

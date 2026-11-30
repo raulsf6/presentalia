@@ -91,6 +91,7 @@ export async function PollActivity({
               </p>
             </div>
             <ActivityAdminControls
+              talkId={talkId}
               activityId={activityId}
               kind="poll"
               status="ready"
@@ -100,7 +101,11 @@ export async function PollActivity({
           <p className="empty">{t("activity.notOpen.poll")}</p>
         ) : (
           <section className="card p-6">
-            <VoteForm activityId={activityId} options={poll.options} />
+            <VoteForm
+              talkId={talkId}
+              activityId={activityId}
+              options={poll.options}
+            />
           </section>
         )}
       </main>

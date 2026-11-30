@@ -1,12 +1,22 @@
 import { loadQuizResults } from "@/lib/activities/quiz-results";
-import { getActivityTalkAccess } from "@/lib/activities/results-access";
+import {
+  getActivityTalkAccess,
+  requiredTalkIdParam,
+} from "@/lib/activities/results-access";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ quizId: string }> },
 ) {
   const { quizId } = await params;
-  const access = await getActivityTalkAccess(quizId);
+  const talkId = requiredTalkIdParam(request);
+  if (!talkId) {
+    return Response.json(
+      { error: "A talkId query parameter is required." },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  const access = await getActivityTalkAccess(talkId, quizId);
   if (!access) {
     return Response.json(
       { error: "Join this talk to view quiz results." },

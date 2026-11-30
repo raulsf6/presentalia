@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/activities/results-access", () => ({
   getActivityTalkAccess: mocks.getActivityTalkAccess,
+  requiredTalkIdParam: (request: Request) =>
+    new URL(request.url).searchParams.get("talkId"),
 }));
 
 vi.mock("@/lib/platform/live-event-bus", () => ({
@@ -39,7 +41,7 @@ beforeEach(() => {
     talk: { id: "talk-1" },
   });
   mocks.subscribeToActivityResults.mockImplementation(
-    (_activityId: string, listener: typeof mocks.listener) => {
+    (_talkId: string, _activityId: string, listener: typeof mocks.listener) => {
       mocks.listener = listener;
       return mocks.unsubscribe;
     },
@@ -51,7 +53,9 @@ describe("GET /api/activities/[activityId]/events", () => {
     mocks.getActivityTalkAccess.mockResolvedValue(null);
 
     const response = await GET(
-      new Request("http://localhost/api/activities/activity-1/events"),
+      new Request(
+        "http://localhost/api/activities/activity-1/events?talkId=talk-1",
+      ),
       { params },
     );
 
@@ -62,15 +66,21 @@ describe("GET /api/activities/[activityId]/events", () => {
 
   test("streams a resync first and then result changes for one activity", async () => {
     const response = await GET(
-      new Request("http://localhost/api/activities/activity-1/events"),
+      new Request(
+        "http://localhost/api/activities/activity-1/events?talkId=talk-1",
+      ),
       { params },
     );
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("text/event-stream");
     expect(maxDuration).toBe(300);
-    expect(mocks.getActivityTalkAccess).toHaveBeenCalledWith("activity-1");
+    expect(mocks.getActivityTalkAccess).toHaveBeenCalledWith(
+      "talk-1",
+      "activity-1",
+    );
     expect(mocks.subscribeToActivityResults).toHaveBeenCalledWith(
+      "talk-1",
       "activity-1",
       expect.any(Function),
     );

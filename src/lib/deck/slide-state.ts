@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { getDb, type Db, type DbTx } from "@/db";
 import {
@@ -6,7 +6,7 @@ import {
   cloudActivities,
   polls,
   quizzes,
-  talkDeckActivities,
+  talkActivities,
   talks,
   textActivities,
   type TalkRow,
@@ -61,26 +61,31 @@ export function clampSlide(slide: number, count: number | null): number {
 
 const activityQuestion = sql<string>`coalesce(${polls.question}, ${quizzes.question}, ${textActivities.prompt}, ${cloudActivities.prompt})`;
 
-const activityColumns = {
-  id: activities.id,
-  type: activities.type,
-  status: activities.status,
-  question: activityQuestion,
-};
-
-/** Reads one activity with its type-specific question. */
+/** Reads one activity with its status in this talk and its type-specific question. */
 async function readActivity(
   db: Db | DbTx,
+  talkId: string,
   activityId: string,
 ): Promise<SlideActivity | null> {
   const [row] = await db
-    .select(activityColumns)
-    .from(activities)
+    .select({
+      id: activities.id,
+      type: activities.type,
+      status: talkActivities.status,
+      question: activityQuestion,
+    })
+    .from(talkActivities)
+    .innerJoin(activities, eq(activities.id, talkActivities.activityId))
     .leftJoin(polls, eq(polls.activityId, activities.id))
     .leftJoin(quizzes, eq(quizzes.activityId, activities.id))
     .leftJoin(textActivities, eq(textActivities.activityId, activities.id))
     .leftJoin(cloudActivities, eq(cloudActivities.activityId, activities.id))
-    .where(eq(activities.id, activityId))
+    .where(
+      and(
+        eq(talkActivities.talkId, talkId),
+        eq(talkActivities.activityId, activityId),
+      ),
+    )
     .limit(1);
   if (!row) {
     return null;
@@ -100,16 +105,22 @@ async function readLiveActivity(
   onScreenId: string | null,
 ): Promise<SlideLiveActivity | null> {
   const [row] = await db
-    .select(activityColumns)
-    .from(activities)
+    .select({
+      id: activities.id,
+      type: activities.type,
+      status: talkActivities.status,
+      question: activityQuestion,
+    })
+    .from(talkActivities)
+    .innerJoin(activities, eq(activities.id, talkActivities.activityId))
     .leftJoin(polls, eq(polls.activityId, activities.id))
     .leftJoin(quizzes, eq(quizzes.activityId, activities.id))
     .leftJoin(textActivities, eq(textActivities.activityId, activities.id))
     .leftJoin(cloudActivities, eq(cloudActivities.activityId, activities.id))
     .where(
       and(
-        eq(activities.talkId, talkId),
-        inArray(activities.status, ["active", "locked"]),
+        eq(talkActivities.talkId, talkId),
+        inArray(talkActivities.status, ["active", "locked"]),
       ),
     )
     .limit(1);
@@ -146,7 +157,7 @@ export async function readSlideState(
 
   const [activity, live] = await Promise.all([
     row.currentActivityId
-      ? readActivity(db, row.currentActivityId)
+      ? readActivity(db, talkId, row.currentActivityId)
       : Promise.resolve(null),
     readLiveActivity(db, talkId, row.currentActivityId),
   ]);
@@ -273,20 +284,32 @@ export async function moveSlide(
       return null;
     }
 
-    const placements = await tx
+    const placementRows = await tx
       .select({
-        activityId: talkDeckActivities.activityId,
-        afterSlide: talkDeckActivities.afterSlide,
-        position: talkDeckActivities.position,
+        activityId: talkActivities.activityId,
+        afterSlide: talkActivities.afterSlide,
+        position: talkActivities.position,
       })
-      .from(talkDeckActivities)
-      .innerJoin(activities, eq(activities.id, talkDeckActivities.activityId))
-      .where(eq(activities.talkId, talkId))
-      .orderBy(
-        talkDeckActivities.afterSlide,
-        talkDeckActivities.position,
-        talkDeckActivities.createdAt,
-      );
+      .from(talkActivities)
+      .where(
+        and(
+          eq(talkActivities.talkId, talkId),
+          isNotNull(talkActivities.afterSlide),
+        ),
+      )
+      .orderBy(talkActivities.afterSlide, talkActivities.position);
+
+    const placements: Placement[] = placementRows.flatMap((row) =>
+      row.afterSlide !== null && row.position !== null
+        ? [
+            {
+              activityId: row.activityId,
+              afterSlide: row.afterSlide,
+              position: row.position,
+            },
+          ]
+        : [],
+    );
 
     const target = (direction === "next" ? nextStep : previousStep)(
       {
@@ -317,7 +340,7 @@ export async function moveSlide(
 
     const [activity, live] = await Promise.all([
       updated.currentActivityId
-        ? readActivity(tx, updated.currentActivityId)
+        ? readActivity(tx, talkId, updated.currentActivityId)
         : Promise.resolve(null),
       readLiveActivity(tx, talkId, updated.currentActivityId),
     ]);
@@ -367,7 +390,7 @@ export async function reportSlideCount(
 
   const [activity, live] = await Promise.all([
     row.currentActivityId
-      ? readActivity(db, row.currentActivityId)
+      ? readActivity(db, talkId, row.currentActivityId)
       : Promise.resolve(null),
     readLiveActivity(db, talkId, row.currentActivityId),
   ]);
@@ -383,16 +406,9 @@ export async function reportSlideCount(
 /** Deletes every placement in a talk's deck. */
 async function deletePlacements(tx: DbTx, talkId: string): Promise<void> {
   await tx
-    .delete(talkDeckActivities)
-    .where(
-      inArray(
-        talkDeckActivities.activityId,
-        tx
-          .select({ id: activities.id })
-          .from(activities)
-          .where(eq(activities.talkId, talkId)),
-      ),
-    );
+    .update(talkActivities)
+    .set({ afterSlide: null, position: null })
+    .where(eq(talkActivities.talkId, talkId));
 }
 
 /**

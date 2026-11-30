@@ -4,44 +4,38 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import { revalidatePath, updateTag } from "next/cache";
 
 import { getDb } from "@/db";
-import { activities } from "@/db/schema";
+import { talkActivities } from "@/db/schema";
 import {
   canClose,
   canLaunch,
   type ActivityStatus,
 } from "@/lib/activities/activities";
-import { getSessionUser } from "@/lib/auth/auth";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
+import { requireTalkManager } from "@/lib/talks/membership";
 import { isUniqueViolation } from "@/lib/platform/db-errors";
 import { publishActivityStatusChanged } from "@/lib/platform/live-event-bus";
 import type { ActionFailure } from "@/lib/i18n/errors";
-import { requireTalkManager } from "@/lib/talks/membership";
 
 export type ActivityActionResult = { ok: true } | ActionFailure;
 
-/** Launch a ready activity. The partial unique index is the race backstop. */
+/** Launch a ready instance. The partial unique index is the race backstop. */
 export async function launchActivityAction(
+  talkId: string,
   activityId: string,
 ): Promise<ActivityActionResult> {
-  const user = await getSessionUser();
-  if (!user?.email) {
-    return { ok: false, errorKey: "errors.auth.signedOut" };
+  const guard = await requireTalkManager(talkId);
+  if (!guard.ok) {
+    return guard;
   }
-  const [activity] = await getDb()
-    .select({ status: activities.status, talkId: activities.talkId })
-    .from(activities)
-    .where(eq(activities.id, activityId))
-    .limit(1);
-  if (!activity) {
+
+  const instance = await loadTalkActivity(talkId, activityId);
+  if (!instance) {
     return {
       ok: false,
       errorKey: "errors.activity.notFound",
     };
   }
-  const guard = await requireTalkManager(activity.talkId);
-  if (!guard.ok) {
-    return guard;
-  }
-  if (!canLaunch(activity.status as ActivityStatus)) {
+  if (!canLaunch(instance.status as ActivityStatus)) {
     return {
       ok: false,
       errorKey: "errors.activity.alreadyLaunched",
@@ -50,13 +44,13 @@ export async function launchActivityAction(
 
   const db = getDb();
   const [otherActive] = await db
-    .select({ id: activities.id })
-    .from(activities)
+    .select({ id: talkActivities.id })
+    .from(talkActivities)
     .where(
       and(
-        eq(activities.talkId, activity.talkId),
-        inArray(activities.status, ["active", "locked"]),
-        ne(activities.id, activityId),
+        eq(talkActivities.talkId, talkId),
+        inArray(talkActivities.status, ["active", "locked"]),
+        ne(talkActivities.activityId, activityId),
       ),
     )
     .limit(1);
@@ -69,10 +63,16 @@ export async function launchActivityAction(
 
   try {
     const updated = await db
-      .update(activities)
+      .update(talkActivities)
       .set({ status: "active", launchedAt: new Date() })
-      .where(and(eq(activities.id, activityId), eq(activities.status, "ready")))
-      .returning({ id: activities.id });
+      .where(
+        and(
+          eq(talkActivities.talkId, talkId),
+          eq(talkActivities.activityId, activityId),
+          eq(talkActivities.status, "ready"),
+        ),
+      )
+      .returning({ id: talkActivities.id });
     if (updated.length === 0) {
       return {
         ok: false,
@@ -89,62 +89,56 @@ export async function launchActivityAction(
     throw error;
   }
 
-  updateTag(`activities:${activity.talkId}`);
-  revalidatePath(`/talks/${activity.talkId}`);
-  revalidatePath(`/talks/${activity.talkId}/activities`);
-  revalidatePath(`/talks/${activity.talkId}/activities/${activityId}`);
-  await publishActivityStatusChanged(activity.talkId, { activityId });
+  updateTag(`activities:${talkId}`);
+  revalidatePath(`/talks/${talkId}`);
+  revalidatePath(`/talks/${talkId}/activities`);
+  revalidatePath(`/talks/${talkId}/activities/${activityId}`);
+  await publishActivityStatusChanged(talkId, { activityId });
   return { ok: true };
 }
 
-/** Close an active activity. Closed activities stay read-only with results available. */
+/** Close a live instance. Closed activities stay read-only with results available. */
 export async function closeActivityAction(
+  talkId: string,
   activityId: string,
 ): Promise<ActivityActionResult> {
-  const user = await getSessionUser();
-  if (!user?.email) {
-    return { ok: false, errorKey: "errors.auth.signedOut" };
+  const guard = await requireTalkManager(talkId);
+  if (!guard.ok) {
+    return guard;
   }
-  const [activity] = await getDb()
-    .select({ status: activities.status, talkId: activities.talkId })
-    .from(activities)
-    .where(eq(activities.id, activityId))
-    .limit(1);
-  if (!activity) {
+
+  const instance = await loadTalkActivity(talkId, activityId);
+  if (!instance) {
     return {
       ok: false,
       errorKey: "errors.activity.notFound",
     };
   }
-  const guard = await requireTalkManager(activity.talkId);
-  if (!guard.ok) {
-    return guard;
-  }
-  if (!canClose(activity.status as ActivityStatus)) {
+  if (!canClose(instance.status as ActivityStatus)) {
     return { ok: false, errorKey: "errors.activity.notActive" };
   }
 
   const db = getDb();
   const [closedActivity] = await db
-    .update(activities)
+    .update(talkActivities)
     .set({ status: "closed", closedAt: new Date() })
-    .where(and(eq(activities.id, activityId), eq(activities.status, "active")))
-    .returning({ id: activities.id, talkId: activities.talkId });
+    .where(
+      and(
+        eq(talkActivities.talkId, talkId),
+        eq(talkActivities.activityId, activityId),
+        eq(talkActivities.status, "active"),
+      ),
+    )
+    .returning({ id: talkActivities.id });
   if (!closedActivity) {
     return { ok: false, errorKey: "errors.activity.notActive" };
   }
 
-  updateTag(`activities:${closedActivity.talkId}`);
-  revalidatePath(`/talks/${closedActivity.talkId}`);
-  revalidatePath(`/talks/${closedActivity.talkId}/activities`);
-  revalidatePath(
-    `/talks/${closedActivity.talkId}/activities/${closedActivity.id}`,
-  );
-  revalidatePath(
-    `/talks/${closedActivity.talkId}/activities/${closedActivity.id}/results`,
-  );
-  await publishActivityStatusChanged(closedActivity.talkId, {
-    activityId: closedActivity.id,
-  });
+  updateTag(`activities:${talkId}`);
+  revalidatePath(`/talks/${talkId}`);
+  revalidatePath(`/talks/${talkId}/activities`);
+  revalidatePath(`/talks/${talkId}/activities/${activityId}`);
+  revalidatePath(`/talks/${talkId}/activities/${activityId}/results`);
+  await publishActivityStatusChanged(talkId, { activityId });
   return { ok: true };
 }

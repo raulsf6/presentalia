@@ -106,6 +106,7 @@ export async function QuizActivity({
               </p>
             </div>
             <ActivityAdminControls
+              talkId={talkId}
               activityId={activityId}
               kind="quiz"
               status="ready"
@@ -116,6 +117,7 @@ export async function QuizActivity({
         ) : (
           <section className="card p-6">
             <VoteForm
+              talkId={talkId}
               activityId={activityId}
               kind="quiz"
               options={voteOptions}

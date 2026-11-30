@@ -295,7 +295,7 @@ describe("live activity in the state", () => {
     const { pollId } = await seedPoll(pglite, talkId);
     await placeActivity(pglite, pollId, 4);
     await pglite.query(
-      "update public.activities set status = 'active', launched_at = now() where id = $1",
+      "update public.talk_activities set status = 'active', launched_at = now() where activity_id = $1",
       [pollId],
     );
 
@@ -331,7 +331,7 @@ describe("uploading a deck", () => {
     expect(state?.slide).toBe(1);
     expect(state?.activity).toBeNull();
     const placements = await pglite.query(
-      "select 1 from public.talk_deck_activities where activity_id = $1",
+      "select 1 from public.talk_activities where activity_id = $1 and after_slide is not null",
       [pollId],
     );
     expect(placements.rows).toEqual([]);
@@ -360,7 +360,7 @@ describe("removing the deck", () => {
     });
     expect(state?.revision).toBe((before?.revision ?? 0) + 1);
     const placements = await pglite.query(
-      "select 1 from public.talk_deck_activities where activity_id = $1",
+      "select 1 from public.talk_activities where activity_id = $1 and after_slide is not null",
       [pollId],
     );
     expect(placements.rows).toEqual([]);

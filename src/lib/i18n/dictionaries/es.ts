@@ -81,6 +81,7 @@ export const es: Record<MessageKey, string> = {
     "Todavía no tienes acceso a ninguna charla. Pide a un administrador o presentador que te añada a una.",
   "talks.owner": "Propietario:",
   "talks.slidesAvailable": "📄 Diapositivas disponibles",
+  "talks.inventoryLink": "Mis actividades",
 
   "talk.joinQr": "QR de acceso",
   "talk.joinedAs": "Te has unido como {name}",
@@ -110,6 +111,9 @@ export const es: Record<MessageKey, string> = {
     "¿Eliminar {name}? Se borrarán su lista de asistentes, sus encuestas y votos y las diapositivas subidas, y se revocará el acceso de todos los asistentes. Esta acción no se puede deshacer.",
   "talk.deleting": "Eliminando…",
   "talk.deleteYes": "Sí, eliminar esta charla",
+  "talk.cloneButton": "Clonar charla",
+  "talk.cloning": "Clonando…",
+  "talk.cloneSuffix": " (copia)",
 
   "activity.type.poll": "Encuesta",
   "activity.type.quiz": "Cuestionario",
@@ -171,6 +175,26 @@ export const es: Record<MessageKey, string> = {
   "activities.section.closed": "Cerradas",
   "activities.manage": "Gestionar →",
   "activities.results": "Resultados →",
+  "activities.fromInventory": "De mis actividades →",
+
+  "inventory.title": "Mis actividades",
+  "inventory.subtitle":
+    "Tus actividades reutilizables. Asignalas a cualquier charla que gestiones; toda actividad que crees en una charla también aparece aquí.",
+  "inventory.new": "+ Nueva actividad",
+  "inventory.newSubtitle":
+    "Créala primero en tu inventario y asignala cuando la necesites.",
+  "inventory.empty":
+    "Aún no hay actividades. Toda actividad que crees en una charla también aparece aquí.",
+  "inventory.unassigned": "Todavía no está asignada a ninguna charla.",
+  "inventory.assignedTo": "Usada en: {talks}",
+  "inventory.assign": "Asignar →",
+  "inventory.assigning": "Asignando…",
+  "inventory.duplicate": "Duplicar",
+  "inventory.delete": "Eliminar…",
+  "inventory.deleteConfirm":
+    "¿Eliminar esta actividad de tu inventario? Solo puede eliminarse si nunca se ha lanzado en ninguna charla; las charlas donde ya se usó conservan sus resultados.",
+  "inventory.deleteYes": "Sí, eliminarla",
+  "inventory.copySuffix": " (copia)",
   "activities.chooseSubtitle": "{name}: elige qué crear.",
   "activities.types": "Tipos de actividad",
   "activities.create": "Crear →",
@@ -644,6 +668,11 @@ export const es: Record<MessageKey, string> = {
     "Ya hay otra actividad en vivo en esta charla.",
   "errors.activity.notActive": "Esta actividad no está activa.",
   "errors.activity.updateFailed": "No se pudo actualizar la actividad.",
+  "errors.inventory.notYours": "Esa actividad no está en tu inventario.",
+  "errors.inventory.alreadyAssigned":
+    "Esta actividad ya está asignada a esa charla.",
+  "errors.inventory.hasRun":
+    "Esta actividad ya se ha lanzado en una charla, así que no se puede quitar.",
   "errors.poll.noAccess": "No tienes acceso a esta encuesta.",
   "errors.poll.notOpen": "Esta encuesta no está abierta para votar.",
   "errors.poll.voteRejected": "No se aceptó tu voto.",

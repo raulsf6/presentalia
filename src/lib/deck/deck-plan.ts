@@ -1,4 +1,4 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import type { ErrorKey } from "@/lib/i18n/dictionaries/en";
@@ -7,7 +7,7 @@ import {
   cloudActivities,
   polls,
   quizzes,
-  talkDeckActivities,
+  talkActivities,
   talks,
   textActivities,
 } from "@/db/schema";
@@ -43,51 +43,53 @@ const MAX_PAGES = 2_000;
 
 const activityQuestion = sql<string>`coalesce(${polls.question}, ${quizzes.question}, ${textActivities.prompt}, ${cloudActivities.prompt})`;
 
-/** Every activity and every placement of a talk, for the plan editor. */
+/** Every activity assigned to a talk and every placement, for the plan editor. */
 export async function loadDeckPlan(
   talkId: string,
   db: Db = getDb(),
 ): Promise<DeckPlan> {
-  const activityRows = await db
+  const rows = await db
     .select({
       id: activities.id,
       type: activities.type,
-      status: activities.status,
+      status: talkActivities.status,
+      afterSlide: talkActivities.afterSlide,
+      position: talkActivities.position,
       question: activityQuestion,
     })
-    .from(activities)
+    .from(talkActivities)
+    .innerJoin(activities, eq(activities.id, talkActivities.activityId))
     .leftJoin(polls, eq(polls.activityId, activities.id))
     .leftJoin(quizzes, eq(quizzes.activityId, activities.id))
     .leftJoin(textActivities, eq(textActivities.activityId, activities.id))
     .leftJoin(cloudActivities, eq(cloudActivities.activityId, activities.id))
-    .where(eq(activities.talkId, talkId))
-    .orderBy(activities.createdAt);
-
-  const placementRows = await db
-    .select({
-      activityId: talkDeckActivities.activityId,
-      afterSlide: talkDeckActivities.afterSlide,
-      position: talkDeckActivities.position,
-    })
-    .from(talkDeckActivities)
-    .innerJoin(activities, eq(activities.id, talkDeckActivities.activityId))
-    .where(eq(activities.talkId, talkId))
-    .orderBy(talkDeckActivities.afterSlide, talkDeckActivities.position);
+    .where(eq(talkActivities.talkId, talkId))
+    .orderBy(talkActivities.createdAt);
 
   return {
-    activities: activityRows.map((row) => ({
+    activities: rows.map((row) => ({
       id: row.id,
       type: row.type as ActivityType,
       status: row.status as ActivityStatus,
       question: row.question,
     })),
-    placements: placementRows,
+    placements: rows.flatMap((row) =>
+      row.afterSlide === null || row.position === null
+        ? []
+        : [
+            {
+              activityId: row.id,
+              afterSlide: row.afterSlide,
+              position: row.position,
+            },
+          ],
+    ),
   };
 }
 
 /**
- * Replaces a talk's whole plan. A newly placed activity must be ready; one that
- * is already in the deck keeps its place when it goes live or closes.
+ * Replaces a talk's whole plan. A newly placed activity must be ready; one
+ * that is already in the deck keeps its place when it goes live or closes.
  */
 export async function saveDeckPlan(
   talkId: string,
@@ -135,20 +137,22 @@ export async function saveDeckPlan(
       return { ok: false, errorKey: "errors.talk.notFound" };
     }
 
-    const talkActivities = await tx
-      .select({ id: activities.id, status: activities.status })
-      .from(activities)
-      .where(eq(activities.talkId, talkId));
+    const instances = await tx
+      .select({
+        activityId: talkActivities.activityId,
+        status: talkActivities.status,
+        afterSlide: talkActivities.afterSlide,
+      })
+      .from(talkActivities)
+      .where(eq(talkActivities.talkId, talkId));
     const statusById = new Map(
-      talkActivities.map((activity) => [activity.id, activity.status]),
+      instances.map((instance) => [instance.activityId, instance.status]),
     );
-
-    const placedRows = await tx
-      .select({ activityId: talkDeckActivities.activityId })
-      .from(talkDeckActivities)
-      .innerJoin(activities, eq(activities.id, talkDeckActivities.activityId))
-      .where(eq(activities.talkId, talkId));
-    const alreadyPlaced = new Set(placedRows.map((row) => row.activityId));
+    const alreadyPlaced = new Set(
+      instances
+        .filter((instance) => instance.afterSlide !== null)
+        .map((instance) => instance.activityId),
+    );
 
     for (const placement of placements) {
       const status = statusById.get(placement.activityId);
@@ -166,31 +170,26 @@ export async function saveDeckPlan(
       }
     }
 
+    // Unplace everything first, then write the new plan. Placement lives on
+    // the instance row, so the whole plan is a small set of column updates.
     await tx
-      .delete(talkDeckActivities)
-      .where(
-        inArray(
-          talkDeckActivities.activityId,
-          tx
-            .select({ id: activities.id })
-            .from(activities)
-            .where(eq(activities.talkId, talkId)),
-        ),
-      );
+      .update(talkActivities)
+      .set({ afterSlide: null, position: null })
+      .where(eq(talkActivities.talkId, talkId));
 
-    if (placements.length > 0) {
-      const nextPosition = new Map<number, number>();
-      await tx.insert(talkDeckActivities).values(
-        placements.map((placement) => {
-          const position = nextPosition.get(placement.afterSlide) ?? 0;
-          nextPosition.set(placement.afterSlide, position + 1);
-          return {
-            activityId: placement.activityId,
-            afterSlide: placement.afterSlide,
-            position,
-          };
-        }),
-      );
+    const nextPosition = new Map<number, number>();
+    for (const placement of placements) {
+      const position = nextPosition.get(placement.afterSlide) ?? 0;
+      nextPosition.set(placement.afterSlide, position + 1);
+      await tx
+        .update(talkActivities)
+        .set({ afterSlide: placement.afterSlide, position })
+        .where(
+          and(
+            eq(talkActivities.talkId, talkId),
+            eq(talkActivities.activityId, placement.activityId),
+          ),
+        );
     }
 
     const currentPlacement =

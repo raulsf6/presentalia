@@ -85,6 +85,7 @@ export async function CloudActivity({
               </p>
             </div>
             <ActivityAdminControls
+              talkId={talkId}
               activityId={activityId}
               kind="cloud"
               status="ready"
@@ -94,7 +95,7 @@ export async function CloudActivity({
           <p className="empty">{t("activity.notOpen.cloud")}</p>
         ) : (
           <section className="card p-6">
-            <CloudAnswerForm activityId={activityId} />
+            <CloudAnswerForm talkId={talkId} activityId={activityId} />
           </section>
         )}
       </main>

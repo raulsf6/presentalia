@@ -68,11 +68,11 @@ describe("activity push notifications", () => {
   test("launch invalidates the activity cache before signalling the talk", async () => {
     const { pglite, talkId, activityId } = await setup();
 
-    const result = await launchActivityAction(activityId);
+    const result = await launchActivityAction(talkId, activityId);
 
     expect(result).toEqual({ ok: true });
     const activity = await pglite.query(
-      "select status from public.activities where id = $1",
+      "select status from public.talk_activities where activity_id = $1",
       [activityId],
     );
     expect(activity.rows[0]).toEqual({ status: "active" });
@@ -89,11 +89,11 @@ describe("activity push notifications", () => {
   test("close invalidates the activity cache before signalling the talk", async () => {
     const { pglite, talkId, activityId } = await setup("active");
 
-    const result = await closeActivityAction(activityId);
+    const result = await closeActivityAction(talkId, activityId);
 
     expect(result).toEqual({ ok: true });
     const activity = await pglite.query(
-      "select status from public.activities where id = $1",
+      "select status from public.talk_activities where activity_id = $1",
       [activityId],
     );
     expect(activity.rows[0]).toEqual({ status: "closed" });
@@ -108,13 +108,13 @@ describe("activity push notifications", () => {
   });
 
   test("a rejected launch does not signal the talk", async () => {
-    const { activityId } = await setup();
+    const { talkId, activityId } = await setup();
     mocks.requireTalkManager.mockResolvedValue({
       ok: false,
       errorKey: "errors.talk.cannotManage",
     });
 
-    const result = await launchActivityAction(activityId);
+    const result = await launchActivityAction(talkId, activityId);
 
     expect(result.ok).toBe(false);
     expect(mocks.publishActivityStatusChanged).not.toHaveBeenCalled();

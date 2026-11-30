@@ -78,7 +78,8 @@ async function setup(): Promise<Setup> {
 
 async function addIdea(f: Setup, userId: string, body: string): Promise<void> {
   await f.pglite.query(
-    "insert into public.cloud_answers (id, activity_id, user_id, body) values ($1, $2, $3, $4)",
+    `insert into public.cloud_answers (id, instance_id, activity_id, user_id, body)
+     values ($1, (select id from public.talk_activities where activity_id = $2 limit 1), $2, $3, $4)`,
     [crypto.randomUUID(), f.activityId, userId, body],
   );
 }

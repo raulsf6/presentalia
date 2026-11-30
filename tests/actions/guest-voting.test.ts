@@ -86,7 +86,11 @@ describe("guest voting", () => {
     const f = await setup();
     await setStatus(f.pglite, f.poll.pollId, "active");
 
-    const result = await submitVoteAction(f.poll.pollId, f.poll.optionIds[0]);
+    const result = await submitVoteAction(
+      f.talkId,
+      f.poll.pollId,
+      f.poll.optionIds[0],
+    );
 
     expect(result).toMatchObject({ ok: true, talkId: f.talkId });
     const votes = await exec(
@@ -110,9 +114,13 @@ describe("guest voting", () => {
   test("refuses a guest's second poll vote", async () => {
     const f = await setup();
     await setStatus(f.pglite, f.poll.pollId, "active");
-    await submitVoteAction(f.poll.pollId, f.poll.optionIds[0]);
+    await submitVoteAction(f.talkId, f.poll.pollId, f.poll.optionIds[0]);
 
-    const again = await submitVoteAction(f.poll.pollId, f.poll.optionIds[1]);
+    const again = await submitVoteAction(
+      f.talkId,
+      f.poll.pollId,
+      f.poll.optionIds[1],
+    );
 
     expect(again).toMatchObject({
       ok: false,
@@ -125,6 +133,7 @@ describe("guest voting", () => {
     await setStatus(f.pglite, f.quiz.quizId, "active");
 
     const result = await submitQuizVoteAction(
+      f.talkId,
       f.quiz.quizId,
       f.quiz.optionIds[0],
     );
@@ -147,6 +156,7 @@ describe("guest voting", () => {
     await setStatus(f.pglite, f.textId, "active");
 
     const result = await submitTextAnswerAction(
+      f.talkId,
       f.textId,
       "Ship the small thing.",
     );
@@ -176,7 +186,7 @@ describe("guest voting", () => {
     mocks.readGuestSession.mockResolvedValue(null);
 
     await expect(
-      submitVoteAction(f.poll.pollId, f.poll.optionIds[0]),
+      submitVoteAction(f.talkId, f.poll.pollId, f.poll.optionIds[0]),
     ).resolves.toMatchObject({ ok: false });
     const votes = await exec(f.pglite, "select poll_id from public.poll_votes");
     expect(votes).toHaveLength(0);

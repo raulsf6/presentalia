@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { getDb, type Db, type DbTx } from "@/db";
 import {
   activities,
+  talkActivities,
   textActivities,
   textAnswers,
   textRankingRuns,
@@ -16,8 +17,8 @@ import {
   canAcceptAnswers,
   canPublishUnranked,
   canRank,
-  type ActivityStatus,
 } from "@/lib/activities/activities";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
 import { isUniqueViolation } from "@/lib/platform/db-errors";
 import {
   requireTalkManager,
@@ -54,7 +55,10 @@ type PreparedRanking =
     }
   | ActionFailure;
 
-/** Create a ready text activity and its prompt/criterion atomically. */
+/**
+ * Create a ready text activity atomically: the definition joins the creator's
+ * inventory and a ready instance joins the talk.
+ */
 export async function createTextActivityAction(
   talkId: string,
   _previous: TextActionResult,
@@ -78,7 +82,7 @@ export async function createTextActivityAction(
   await getDb().transaction(async (tx) => {
     const [activity] = await tx
       .insert(activities)
-      .values({ talkId, type: "text", status: "ready" })
+      .values({ type: "text", ownerUserId: guard.user.id })
       .returning({ id: activities.id });
     activityId = activity.id;
     await tx.insert(textActivities).values({
@@ -86,6 +90,11 @@ export async function createTextActivityAction(
       prompt: validation.prompt,
       criteria: validation.criteria,
       resultsIdentifiable: validation.resultsIdentifiable,
+    });
+    await tx.insert(talkActivities).values({
+      talkId,
+      activityId,
+      status: "ready",
     });
   });
 
@@ -95,8 +104,9 @@ export async function createTextActivityAction(
   redirect(`/talks/${talkId}/activities/${activityId}`);
 }
 
-/** Submit an attendee's one immutable answer while the activity is active. */
+/** Submit an attendee's one immutable answer while the instance is active. */
 export async function submitTextAnswerAction(
+  talkId: string,
   activityId: string,
   rawBody: string,
 ): Promise<TextAnswerResult> {
@@ -105,34 +115,21 @@ export async function submitTextAnswerAction(
     return validation;
   }
 
-  const db = getDb();
-  const [activityRef] = await db
-    .select({ talkId: activities.talkId })
-    .from(activities)
-    .where(eq(activities.id, activityId))
-    .limit(1);
-  if (!activityRef) {
-    return { ok: false, errorKey: "errors.text.noAccess" };
-  }
-
-  const attendee = await resolveTalkAttendee(activityRef.talkId);
+  const attendee = await resolveTalkAttendee(talkId);
   if (!attendee) {
     return { ok: false, errorKey: "errors.text.noAccess" };
   }
 
   let outcome: { ok: true; talkId: string } | ActionFailure;
   try {
-    outcome = await db.transaction(async (tx) => {
-      const [activity] = await tx
-        .select({ status: activities.status, talkId: activities.talkId })
-        .from(activities)
-        .where(eq(activities.id, activityId))
-        .limit(1)
-        .for("share", { of: activities });
-      if (!activity) {
+    outcome = await getDb().transaction(async (tx) => {
+      const instance = await loadTalkActivity(talkId, activityId, tx, {
+        lock: "share",
+      });
+      if (!instance) {
         return { ok: false, errorKey: "errors.text.noAccess" };
       }
-      if (!canAcceptAnswers(activity.status as ActivityStatus)) {
+      if (!canAcceptAnswers(instance.status)) {
         return {
           ok: false,
           errorKey: "errors.text.notAccepting",
@@ -140,12 +137,13 @@ export async function submitTextAnswerAction(
       }
 
       await tx.insert(textAnswers).values({
+        instanceId: instance.instanceId,
         activityId,
         userId: attendee.kind === "member" ? attendee.user.id : null,
         guestId: attendee.kind === "guest" ? attendee.guest.id : null,
         body: validation.body,
       });
-      return { ok: true, talkId: activity.talkId };
+      return { ok: true, talkId };
     });
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -157,73 +155,75 @@ export async function submitTextAnswerAction(
     return outcome;
   }
 
-  updateTag(`activities:${outcome.talkId}`);
-  revalidatePath(`/talks/${outcome.talkId}/activities/${activityId}`);
-  revalidatePath(`/talks/${outcome.talkId}/activities/${activityId}/results`);
-  await publishActivityResultsChanged(outcome.talkId, activityId);
-  return { ok: true, talkId: outcome.talkId };
+  updateTag(`activities:${talkId}`);
+  revalidatePath(`/talks/${talkId}/activities/${activityId}`);
+  revalidatePath(`/talks/${talkId}/activities/${activityId}/results`);
+  await publishActivityResultsChanged(talkId, activityId);
+  return { ok: true, talkId };
 }
 
 /**
- * Rank the answers and close the activity. Locks first, calls the model
+ * Rank the answers and close the instance. Locks first, calls the model
  * outside any transaction, then stores the run and closes in one transaction.
- * A failure leaves the activity locked so the presenter can retry or publish
+ * A failure leaves the instance locked so the presenter can retry or publish
  * every answer.
  */
 export async function rankTextActivityAction(
+  talkId: string,
   activityId: string,
   locale?: Locale,
 ): Promise<TextActionResult> {
   const db = getDb();
-  const [activity] = await db
-    .select({
-      id: activities.id,
-      talkId: activities.talkId,
-      status: activities.status,
-      prompt: textActivities.prompt,
-      criteria: textActivities.criteria,
-    })
-    .from(activities)
-    .innerJoin(textActivities, eq(textActivities.activityId, activities.id))
-    .where(eq(activities.id, activityId))
-    .limit(1);
-  if (!activity) {
+  const instance = await loadTalkActivity(talkId, activityId);
+  if (!instance) {
     return {
       ok: false,
       errorKey: "errors.text.notFound",
     };
   }
 
-  const guard = await requireTalkManager(activity.talkId);
+  const guard = await requireTalkManager(talkId);
   if (!guard.ok) {
     return guard;
   }
-  if (!canRank(activity.status as ActivityStatus)) {
+  if (!canRank(instance.status)) {
     return { ok: false, errorKey: "errors.text.cannotRank" };
   }
 
-  await sweepStaleRuns(db, activityId);
+  const [definition] = await db
+    .select({
+      prompt: textActivities.prompt,
+      criteria: textActivities.criteria,
+    })
+    .from(textActivities)
+    .where(eq(textActivities.activityId, activityId))
+    .limit(1);
+  if (!definition) {
+    return {
+      ok: false,
+      errorKey: "errors.text.notFound",
+    };
+  }
 
-  // Lock the activity and take the answer snapshot in one short transaction.
+  await sweepStaleRuns(db, instance.instanceId, activityId);
+
+  // Lock the instance and take the answer snapshot in one short transaction.
   // `FOR UPDATE` conflicts with the FOR SHARE lock in submitTextAnswerAction,
   // so an in-flight answer either lands before the lock and is ranked, or sees
   // `locked` and is rejected. The model call happens after this commits.
   let prepared: PreparedRanking;
   try {
     prepared = await db.transaction(async (tx): Promise<PreparedRanking> => {
-      const [current] = await tx
-        .select({ status: activities.status })
-        .from(activities)
-        .where(eq(activities.id, activityId))
-        .limit(1)
-        .for("update");
+      const current = await loadTalkActivity(talkId, activityId, tx, {
+        lock: "update",
+      });
       if (!current) {
         return {
           ok: false,
           errorKey: "errors.text.notFound",
         };
       }
-      if (!canRank(current.status as ActivityStatus)) {
+      if (!canRank(current.status)) {
         return { ok: false, errorKey: "errors.text.cannotRank" };
       }
 
@@ -236,6 +236,7 @@ export async function rankTextActivityAction(
         .from(textAnswers)
         .where(
           and(
+            eq(textAnswers.instanceId, current.instanceId),
             eq(textAnswers.activityId, activityId),
             or(isNotNull(textAnswers.userId), isNotNull(textAnswers.guestId)),
           ),
@@ -258,21 +259,26 @@ export async function rankTextActivityAction(
 
       if (current.status === "active") {
         await tx
-          .update(activities)
+          .update(talkActivities)
           .set({ status: "locked", launchedAt: new Date() })
           .where(
-            and(eq(activities.id, activityId), eq(activities.status, "active")),
+            and(
+              eq(talkActivities.talkId, talkId),
+              eq(talkActivities.activityId, activityId),
+              eq(talkActivities.status, "active"),
+            ),
           );
       }
 
       const [run] = await tx
         .insert(textRankingRuns)
         .values({
+          instanceId: current.instanceId,
           activityId,
           status: "running",
           model: process.env.RANKING_MODEL ?? null,
           promptVersion: RANKING_PROMPT_VERSION,
-          criteriaSnapshot: activity.criteria,
+          criteriaSnapshot: definition.criteria,
           answerCount: answers.length,
         })
         .returning({ id: textRankingRuns.id });
@@ -293,8 +299,8 @@ export async function rankTextActivityAction(
 
   // The overview changes from LIVE to RANKING as soon as this commits, while
   // the model call may take a while. Invalidate and signal before waiting.
-  revalidateText(activity.talkId, activityId);
-  await publishActivityStatusChanged(activity.talkId, { activityId });
+  revalidateText(talkId, activityId);
+  await publishActivityStatusChanged(talkId, { activityId });
 
   const rankingAnswers: RankingAnswer[] = answers.map((answer) => ({
     id: answer.id,
@@ -306,8 +312,8 @@ export async function rankTextActivityAction(
   try {
     result = await rankTextAnswers(
       {
-        prompt: activity.prompt,
-        criteria: activity.criteria,
+        prompt: definition.prompt,
+        criteria: definition.criteria,
         answers: rankingAnswers,
         locale: isLocale(locale) ? locale : "en",
       },
@@ -320,7 +326,7 @@ export async function rankTextActivityAction(
       .set({ status: "failed", finishedAt: new Date(), error: message })
       .where(eq(textRankingRuns.id, runId));
     logServerError("text.rank", error, { activityId, runId });
-    revalidateText(activity.talkId, activityId);
+    revalidateText(talkId, activityId);
     return {
       ok: false,
       errorKey: "errors.text.rankingFailed",
@@ -362,12 +368,16 @@ export async function rankTextActivityAction(
         })
         .where(eq(textRankingRuns.id, runId));
       const closed = await tx
-        .update(activities)
+        .update(talkActivities)
         .set({ status: "closed", closedAt: now })
         .where(
-          and(eq(activities.id, activityId), eq(activities.status, "locked")),
+          and(
+            eq(talkActivities.talkId, talkId),
+            eq(talkActivities.activityId, activityId),
+            eq(talkActivities.status, "locked"),
+          ),
         )
-        .returning({ id: activities.id });
+        .returning({ id: talkActivities.id });
       if (closed.length === 0) {
         throw new Error("Activity was not in a rankable state.");
       }
@@ -387,39 +397,24 @@ export async function rankTextActivityAction(
         ),
       );
     logServerError("text.rank.write", error, { activityId, runId });
-    revalidateText(activity.talkId, activityId);
+    revalidateText(talkId, activityId);
     return {
       ok: false,
       errorKey: "errors.text.rankingNotSaved",
     };
   }
 
-  revalidateText(activity.talkId, activityId);
-  await publishActivityStatusChanged(activity.talkId, { activityId });
+  revalidateText(talkId, activityId);
+  await publishActivityStatusChanged(talkId, { activityId });
   return { ok: true };
 }
 
 /** Close without ranking. Also the escape hatch after a failed run. */
 export async function publishTextUnrankedAction(
+  talkId: string,
   activityId: string,
 ): Promise<TextActionResult> {
-  const db = getDb();
-  const [activity] = await db
-    .select({
-      id: activities.id,
-      talkId: activities.talkId,
-    })
-    .from(activities)
-    .where(eq(activities.id, activityId))
-    .limit(1);
-  if (!activity) {
-    return {
-      ok: false,
-      errorKey: "errors.text.notFound",
-    };
-  }
-
-  const guard = await requireTalkManager(activity.talkId);
+  const guard = await requireTalkManager(talkId);
   if (!guard.ok) {
     return guard;
   }
@@ -427,31 +422,30 @@ export async function publishTextUnrankedAction(
   // Serialize against the rank transaction so a run cannot start between the
   // check and the close. Stale runs are swept first, so a dead invocation does
   // not block the escape hatch.
+  const db = getDb();
   const outcome = await db.transaction(
     async (tx): Promise<{ ok: true; talkId: string } | ActionFailure> => {
-      const [current] = await tx
-        .select({ status: activities.status, talkId: activities.talkId })
-        .from(activities)
-        .where(eq(activities.id, activityId))
-        .limit(1)
-        .for("update");
+      const current = await loadTalkActivity(talkId, activityId, tx, {
+        lock: "update",
+      });
       if (!current) {
         return {
           ok: false,
           errorKey: "errors.text.notFound",
         };
       }
-      if (!canPublishUnranked(current.status as ActivityStatus)) {
+      if (!canPublishUnranked(current.status)) {
         return { ok: false, errorKey: "errors.text.cannotClose" };
       }
 
-      await sweepStaleRuns(tx, activityId);
+      await sweepStaleRuns(tx, current.instanceId, activityId);
 
       const [running] = await tx
         .select({ id: textRankingRuns.id })
         .from(textRankingRuns)
         .where(
           and(
+            eq(textRankingRuns.instanceId, current.instanceId),
             eq(textRankingRuns.activityId, activityId),
             eq(textRankingRuns.status, "running"),
           ),
@@ -465,24 +459,30 @@ export async function publishTextUnrankedAction(
       }
 
       await tx
-        .update(activities)
+        .update(talkActivities)
         .set({ status: "closed", closedAt: new Date() })
-        .where(eq(activities.id, activityId));
-      return { ok: true, talkId: current.talkId };
+        .where(
+          and(
+            eq(talkActivities.talkId, talkId),
+            eq(talkActivities.activityId, activityId),
+          ),
+        );
+      return { ok: true, talkId };
     },
   );
   if (!outcome.ok) {
     return outcome;
   }
 
-  revalidateText(outcome.talkId, activityId);
-  await publishActivityStatusChanged(outcome.talkId, { activityId });
+  revalidateText(talkId, activityId);
+  await publishActivityStatusChanged(talkId, { activityId });
   return { ok: true };
 }
 
 /** A killed invocation must not block retries forever. */
 async function sweepStaleRuns(
   db: Db | DbTx,
+  instanceId: string,
   activityId: string,
 ): Promise<void> {
   const cutoff = new Date(Date.now() - RANKING_STALE_MS);
@@ -495,6 +495,7 @@ async function sweepStaleRuns(
     })
     .where(
       and(
+        eq(textRankingRuns.instanceId, instanceId),
         eq(textRankingRuns.activityId, activityId),
         eq(textRankingRuns.status, "running"),
         lt(textRankingRuns.startedAt, cutoff),

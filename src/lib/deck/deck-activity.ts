@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb, type Db } from "@/db";
 import { activities } from "@/db/schema";
 import type { TalkAccess } from "@/lib/talks/membership";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
 import { loadPollResults } from "@/lib/activities/poll-results";
 import type { PollResultsPayload } from "@/lib/activities/poll-results";
 import {
@@ -34,8 +35,8 @@ export type LoadDeckActivityOptions = {
  * Loads an activity for the projector, whatever its status. The attendee
  * routes hide a ready activity; the deck must show it before the launch.
  *
- * Returns null when the activity does not exist, belongs to another talk, or
- * has no type-specific row.
+ * Returns null when the activity does not exist, is not assigned to this
+ * talk, or has no type-specific row.
  */
 export async function loadDeckActivity(
   talkId: string,
@@ -43,20 +44,24 @@ export async function loadDeckActivity(
   access: TalkAccess,
   { db = getDb(), fresh = false }: LoadDeckActivityOptions = {},
 ): Promise<DeckActivityPayload | null> {
-  const [activity] = await db
-    .select({ type: activities.type, talkId: activities.talkId })
+  const instance = await loadTalkActivity(talkId, activityId, db);
+  if (!instance) {
+    return null;
+  }
+  const [definition] = await db
+    .select({ type: activities.type })
     .from(activities)
     .where(eq(activities.id, activityId))
     .limit(1);
-  if (!activity || activity.talkId !== talkId) {
+  if (!definition) {
     return null;
   }
 
-  if (activity.type === "poll") {
+  if (definition.type === "poll") {
     const payload = await loadPollResults(activityId, access, { db, fresh });
     return payload ? { type: "poll", payload } : null;
   }
-  if (activity.type === "quiz") {
+  if (definition.type === "quiz") {
     const payload = await loadQuizResults(activityId, access, {
       db,
       projector: true,
@@ -64,14 +69,14 @@ export async function loadDeckActivity(
     });
     return payload ? { type: "quiz", payload } : null;
   }
-  if (activity.type === "text") {
+  if (definition.type === "text") {
     const payload = await loadTextResults(activityId, access, {
       db,
       projector: true,
     });
     return payload ? { type: "text", payload } : null;
   }
-  if (activity.type === "cloud") {
+  if (definition.type === "cloud") {
     const payload = await loadCloudResults(activityId, access, { db });
     return payload ? { type: "cloud", payload } : null;
   }

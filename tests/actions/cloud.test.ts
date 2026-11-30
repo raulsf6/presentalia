@@ -105,10 +105,11 @@ describe("createCloudActivityAction", () => {
     await createCloudActivityAction(talkId, { ok: true }, form);
 
     const rows = await pglite.query(
-      `select a.id, a.type, a.status, c.prompt
+      `select a.id, a.type, ta.status, c.prompt
        from public.activities a
+       join public.talk_activities ta on ta.activity_id = a.id
        join public.cloud_activities c on c.activity_id = a.id
-       where a.talk_id = $1`,
+       where ta.talk_id = $1`,
       [talkId],
     );
     expect(rows.rows[0]).toMatchObject({
@@ -127,6 +128,7 @@ describe("submitCloudAnswerAction", () => {
     const f = await setup("active");
 
     const result = await submitCloudAnswerAction(
+      f.talkId,
       f.activityId,
       "  Better   onboarding!  ",
     );
@@ -150,8 +152,9 @@ describe("submitCloudAnswerAction", () => {
   test("rejects a second submission from the same attendee", async () => {
     const f = await setup("active");
 
-    await submitCloudAnswerAction(f.activityId, "Better onboarding");
+    await submitCloudAnswerAction(f.talkId, f.activityId, "Better onboarding");
     const second = await submitCloudAnswerAction(
+      f.talkId,
       f.activityId,
       "Faster responses",
     );
@@ -166,6 +169,7 @@ describe("submitCloudAnswerAction", () => {
     const f = await setup("closed");
 
     const result = await submitCloudAnswerAction(
+      f.talkId,
       f.activityId,
       "Better onboarding",
     );
@@ -189,7 +193,11 @@ describe("submitCloudAnswerAction", () => {
       guest,
     });
 
-    const result = await submitCloudAnswerAction(f.activityId, "Voice");
+    const result = await submitCloudAnswerAction(
+      f.talkId,
+      f.activityId,
+      "Voice",
+    );
 
     expect(result).toEqual({ ok: true, talkId: f.talkId });
     const rows = await f.pglite.query(

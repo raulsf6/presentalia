@@ -11,7 +11,13 @@ import {
 } from "@/lib/activities/cloud-activity";
 import { toErrorState, type ErrorState } from "@/lib/i18n/errors";
 
-export function CloudAnswerForm({ activityId }: { activityId: string }) {
+export function CloudAnswerForm({
+  talkId,
+  activityId,
+}: {
+  talkId: string;
+  activityId: string;
+}) {
   const t = useT();
   const [body, setBody] = useState("");
   const [error, setError] = useState<ErrorState | null>(null);
@@ -23,7 +29,7 @@ export function CloudAnswerForm({ activityId }: { activityId: string }) {
     if (!body.trim() || pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await submitCloudAnswerAction(activityId, body);
+      const result = await submitCloudAnswerAction(talkId, activityId, body);
       if (!result.ok) {
         setError(toErrorState(result, "errors.cloud.notAccepting"));
         return;

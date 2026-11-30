@@ -19,7 +19,8 @@ async function addAnswer(
 ): Promise<string> {
   const id = crypto.randomUUID();
   await db.query(
-    "insert into public.text_answers (id, activity_id, user_id, body) values ($1, $2, $3, $4)",
+    `insert into public.text_answers (id, instance_id, activity_id, user_id, body)
+     values ($1, (select id from public.talk_activities where activity_id = $2 limit 1), $2, $3, $4)`,
     [id, activityId, userId, body],
   );
   return id;
@@ -38,9 +39,10 @@ async function addRun(
   const status = opts.status ?? "running";
   await db.query(
     `insert into public.text_ranking_runs
-       (id, activity_id, status, model, prompt_version, criteria_snapshot,
+       (id, instance_id, activity_id, status, model, prompt_version, criteria_snapshot,
         answer_count, finished_at, published_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+     values ($1, (select id from public.talk_activities where activity_id = $2 limit 1),
+             $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
       id,
       activityId,
@@ -87,14 +89,16 @@ describe("text activity migration", () => {
 
     const stored = await exec(
       db,
-      "select type, status from public.activities where id = $1",
+      `select a.type, ta.status from public.activities a
+       join public.talk_activities ta on ta.activity_id = a.id
+       where a.id = $1`,
       [activityId],
     );
     await setStatus(db, activityId, "active");
     await setStatus(db, activityId, "locked");
     const locked = await exec(
       db,
-      "select status from public.activities where id = $1",
+      "select status from public.talk_activities where activity_id = $1",
       [activityId],
     );
 
@@ -109,24 +113,30 @@ describe("text activity migration", () => {
 
     const secondActive = await attempt(
       db,
-      "insert into public.activities (talk_id, type, status) values ($1, 'poll', 'active')",
+      `with def as (insert into public.activities (type) values ('poll') returning id)
+       insert into public.talk_activities (talk_id, activity_id, status)
+       values ($1, (select id from def), 'active')`,
       [talkId],
     );
     await setStatus(db, first, "locked");
     const secondLocked = await attempt(
       db,
-      "insert into public.activities (talk_id, type, status) values ($1, 'poll', 'active')",
+      `with def as (insert into public.activities (type) values ('poll') returning id)
+       insert into public.talk_activities (talk_id, activity_id, status)
+       values ($1, (select id from def), 'active')`,
       [talkId],
     );
     await setStatus(db, first, "closed");
     const afterClose = await attempt(
       db,
-      "insert into public.activities (talk_id, type, status) values ($1, 'poll', 'active')",
+      `with def as (insert into public.activities (type) values ('poll') returning id)
+       insert into public.talk_activities (talk_id, activity_id, status)
+       values ($1, (select id from def), 'active')`,
       [talkId],
     );
 
-    expect(secondActive?.message).toMatch(/activities_one_active_per_talk/);
-    expect(secondLocked?.message).toMatch(/activities_one_active_per_talk/);
+    expect(secondActive?.message).toMatch(/talk_activities_one_live/);
+    expect(secondLocked?.message).toMatch(/talk_activities_one_live/);
     expect(afterClose).toBeNull();
   });
 
@@ -140,21 +150,24 @@ describe("text activity migration", () => {
     const ready = await seedTextActivity(db, readyTalk);
     const readyInsert = await attempt(
       db,
-      "insert into public.text_answers (activity_id, user_id, body) values ($1, $2, 'Too early')",
+      `insert into public.text_answers (instance_id, activity_id, user_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Too early')`,
       [ready, user.id],
     );
 
     const active = await seedTextActivity(db, activeTalk, { status: "active" });
     const activeInsert = await attempt(
       db,
-      "insert into public.text_answers (activity_id, user_id, body) values ($1, $2, 'Just right')",
+      `insert into public.text_answers (instance_id, activity_id, user_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Just right')`,
       [active, user.id],
     );
 
     const locked = await seedTextActivity(db, lockedTalk, { status: "locked" });
     const lockedInsert = await attempt(
       db,
-      "insert into public.text_answers (activity_id, user_id, body) values ($1, $2, 'Too late')",
+      `insert into public.text_answers (instance_id, activity_id, user_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Too late')`,
       [locked, user.id],
     );
 
@@ -176,7 +189,8 @@ describe("text activity migration", () => {
     await addAnswer(db, activityId, user.id);
     const duplicate = await attempt(
       db,
-      "insert into public.text_answers (activity_id, user_id, body) values ($1, $2, 'Again')",
+      `insert into public.text_answers (instance_id, activity_id, user_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Again')`,
       [activityId, user.id],
     );
 
@@ -254,7 +268,8 @@ describe("text activity migration", () => {
 
     const rejected = await attempt(
       db,
-      "insert into public.text_answers (activity_id, user_id, body) values ($1, null, 'Anonymous')",
+      `insert into public.text_answers (instance_id, activity_id, user_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, null, 'Anonymous')`,
       [activityId],
     );
 
@@ -271,14 +286,14 @@ describe("text activity migration", () => {
     await setStatus(db, activityId, "closed");
     const reopen = await attempt(
       db,
-      "update public.activities set status = 'active' where id = $1",
+      "update public.talk_activities set status = 'active' where activity_id = $1",
       [activityId],
     );
 
     const fresh = await seedTextActivity(db, talkId);
     const skip = await attempt(
       db,
-      "update public.activities set status = 'locked' where id = $1",
+      "update public.talk_activities set status = 'locked' where activity_id = $1",
       [fresh],
     );
 
@@ -293,7 +308,7 @@ describe("text activity migration", () => {
 
     const touched = await attempt(
       db,
-      "update public.activities set launched_at = now() where id = $1",
+      "update public.talk_activities set launched_at = now() where activity_id = $1",
       [activityId],
     );
 
@@ -309,8 +324,9 @@ describe("text activity migration", () => {
     const second = await attempt(
       db,
       `insert into public.text_ranking_runs
-         (activity_id, prompt_version, criteria_snapshot, answer_count)
-       values ($1, 'text-ranking-v1', 'Most actionable', 1)`,
+         (instance_id, activity_id, prompt_version, criteria_snapshot, answer_count)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1),
+               $1, 'text-ranking-v1', 'Most actionable', 1)`,
       [activityId],
     );
     await db.query(
@@ -320,8 +336,9 @@ describe("text activity migration", () => {
     const third = await attempt(
       db,
       `insert into public.text_ranking_runs
-         (activity_id, prompt_version, criteria_snapshot, answer_count)
-       values ($1, 'text-ranking-v1', 'Most actionable', 1)`,
+         (instance_id, activity_id, prompt_version, criteria_snapshot, answer_count)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1),
+               $1, 'text-ranking-v1', 'Most actionable', 1)`,
       [activityId],
     );
 

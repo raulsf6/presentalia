@@ -42,8 +42,8 @@ async function setupPoll(identifiable = false): Promise<Setup> {
 
   const voter = await makeUser(pglite, "voter@example.com");
   await pglite.query(
-    `insert into public.poll_votes (poll_id, user_id, option_id)
-     values ($1, $2, $3)`,
+    `insert into public.poll_votes (instance_id, poll_id, user_id, option_id)
+     values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)`,
     [poll.pollId, voter.id, poll.optionIds[0]],
   );
 
@@ -139,8 +139,8 @@ describe("loadPollResults", () => {
 
     const secondVoter = await makeUser(pglite, "voter2@example.com");
     await pglite.query(
-      `insert into public.poll_votes (poll_id, user_id, option_id)
-       values ($1, $2, $3)`,
+      `insert into public.poll_votes (instance_id, poll_id, user_id, option_id)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)`,
       [pollId, secondVoter.id, optionIds[0]],
     );
 
@@ -158,8 +158,8 @@ describe("loadPollResults", () => {
 
     const secondVoter = await makeUser(pglite, "fresh-voter@example.com");
     await pglite.query(
-      `insert into public.poll_votes (poll_id, user_id, option_id)
-       values ($1, $2, $3)`,
+      `insert into public.poll_votes (instance_id, poll_id, user_id, option_id)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)`,
       [pollId, secondVoter.id, optionIds[0]],
     );
 
@@ -170,11 +170,13 @@ describe("loadPollResults", () => {
     expect(fresh?.total).toBe(2);
   });
 
-  test("does not serve a deleted poll from cache", async () => {
-    const { pglite, db, pollId, access } = await setupPoll(false);
+  test("does not serve a removed assignment from cache", async () => {
+    const { pglite, db, talkId, pollId, access } = await setupPoll(false);
     await loadPollResults(pollId, access, { db });
 
-    await pglite.query("delete from public.activities where id = $1", [pollId]);
+    // Removing the talk takes its instances with it; a cached payload must
+    // never outlive the assignment it belonged to.
+    await pglite.query("delete from public.talks where id = $1", [talkId]);
 
     await expect(loadPollResults(pollId, access, { db })).resolves.toBeNull();
   });

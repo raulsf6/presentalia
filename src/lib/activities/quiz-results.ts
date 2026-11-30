@@ -2,7 +2,6 @@ import { and, asc, eq, sql } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import {
-  activities,
   appUsers,
   quizOptions,
   quizVoteCounts,
@@ -15,6 +14,7 @@ import {
   type ActivityStatus,
   type ChoiceResultsRow,
 } from "@/lib/activities/activities";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
 import {
   attendeeVoteKey,
   isAttendee,
@@ -248,6 +248,7 @@ function viewerState(
 }
 
 async function loadViewerVote(
+  instanceId: string,
   quizId: string,
   access: TalkAccess,
   db: Db,
@@ -258,6 +259,7 @@ async function loadViewerVote(
     .from(quizVotes)
     .where(
       and(
+        eq(quizVotes.instanceId, instanceId),
         eq(quizVotes.quizId, quizId),
         "userId" in key
           ? eq(quizVotes.userId, key.userId)
@@ -268,7 +270,10 @@ async function loadViewerVote(
   return vote;
 }
 
-/** Loads results through the owner connection after checking app-layer talk access. */
+/**
+ * Loads results after the caller has authorized access to a talk the quiz is
+ * assigned to. Results are scoped to that talk's instance.
+ */
 export async function loadQuizResults(
   quizId: string,
   access: TalkAccess,
@@ -278,35 +283,43 @@ export async function loadQuizResults(
     fresh = false,
   }: LoadQuizResultsOptions = {},
 ): Promise<QuizResultsPayload | null> {
-  // Always read the quiz itself. Status changes (launch/close) must be
-  // immediate even if the option/count data is still cached.
-  const quizRows = await db
-    .select({
-      id: activities.id,
-      talkId: activities.talkId,
-      question: quizzes.question,
-      status: activities.status,
-      resultsIdentifiable: quizzes.resultsIdentifiable,
-      closedAt: activities.closedAt,
-    })
-    .from(activities)
-    .innerJoin(quizzes, eq(quizzes.activityId, activities.id))
-    .where(eq(activities.id, quizId))
-    .limit(1);
-  const quiz = quizRows[0] ?? null;
-  if (!quiz || access.talk.id !== quiz.talkId) {
+  const instance = await loadTalkActivity(access.talk.id, quizId, db);
+  if (!instance) {
     return null;
   }
 
-  const cached = fresh ? null : readCachedQuizData(quizId);
+  // Always read the quiz definition. Status changes (launch/close) must be
+  // immediate even if the option/count data is still cached.
+  const [definition] = await db
+    .select({
+      question: quizzes.question,
+      resultsIdentifiable: quizzes.resultsIdentifiable,
+    })
+    .from(quizzes)
+    .where(eq(quizzes.activityId, quizId))
+    .limit(1);
+  if (!definition) {
+    return null;
+  }
+  const quiz: QuizSource = {
+    id: quizId,
+    talkId: instance.talkId,
+    question: definition.question,
+    status: instance.status,
+    resultsIdentifiable: definition.resultsIdentifiable,
+    closedAt: instance.closedAt,
+  };
+
+  const cacheKey = `${instance.talkId}:${quizId}`;
+  const cached = fresh ? null : readCachedQuizData(cacheKey);
   if (cached) {
-    const vote = await loadViewerVote(quizId, access, db);
+    const vote = await loadViewerVote(instance.instanceId, quizId, access, db);
     return buildQuizResultsPayload({
       quiz,
       ...cached,
       viewer: viewerState(access, vote),
       projector,
-      attendees: await countTalkAttendees(quiz.talkId, db),
+      attendees: await countTalkAttendees(instance.talkId, db),
     });
   }
 
@@ -323,13 +336,14 @@ export async function loadQuizResults(
     .leftJoin(
       quizVoteCounts,
       and(
+        eq(quizVoteCounts.instanceId, instance.instanceId),
         eq(quizVoteCounts.quizId, quizOptions.quizId),
         eq(quizVoteCounts.optionId, quizOptions.id),
       ),
     )
     .where(eq(quizOptions.quizId, quizId))
     .orderBy(asc(quizOptions.position));
-  const votePromise = loadViewerVote(quizId, access, db);
+  const votePromise = loadViewerVote(instance.instanceId, quizId, access, db);
 
   const [optionRows, vote] = await Promise.all([
     optionRowsPromise,
@@ -362,7 +376,12 @@ export async function loadQuizResults(
             .from(quizVotes)
             .leftJoin(appUsers, eq(appUsers.id, quizVotes.userId))
             .leftJoin(talkGuests, eq(talkGuests.id, quizVotes.guestId))
-            .where(eq(quizVotes.quizId, quizId))
+            .where(
+              and(
+                eq(quizVotes.instanceId, instance.instanceId),
+                eq(quizVotes.quizId, quizId),
+              ),
+            )
         ).flatMap((row) =>
           row.name === null ? [] : [{ optionId: row.optionId, name: row.name }],
         )
@@ -370,7 +389,7 @@ export async function loadQuizResults(
 
   const data: QuizResultsData = { options, counts, votes };
   if (quiz.status !== "ready") {
-    writeCachedQuizData(quizId, data);
+    writeCachedQuizData(cacheKey, data);
   }
 
   return buildQuizResultsPayload({

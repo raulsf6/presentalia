@@ -2,7 +2,6 @@ import { and, asc, eq, sql } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import {
-  activities,
   appUsers,
   pollOptions,
   pollVoteCounts,
@@ -11,6 +10,7 @@ import {
   talkGuests,
 } from "@/db/schema";
 import { countTalkAttendees } from "@/lib/talks/talk-attendees";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
 import type { TalkAccess } from "@/lib/talks/membership";
 import type { ChoiceResultsRow } from "@/lib/activities/activities";
 import { computeResults, type ActivityStatus } from "@/lib/activities/polls";
@@ -146,38 +146,50 @@ export type LoadPollResultsOptions = {
   fresh?: boolean;
 };
 
-/** Loads results after the caller has authorized access to the poll's talk. */
+/**
+ * Loads results after the caller has authorized access to a talk the poll is
+ * assigned to. Results are scoped to that talk's instance, so two deliveries
+ * of the same definition never share a tally.
+ */
 export async function loadPollResults(
   pollId: string,
   access: TalkAccess,
   { db = getDb(), fresh = false }: LoadPollResultsOptions = {},
 ): Promise<PollResultsPayload | null> {
-  // Always read the poll itself. Status changes (launch/close) must be
-  // immediate even if the option/count data is still cached.
-  const pollRows = await db
-    .select({
-      id: activities.id,
-      talkId: activities.talkId,
-      question: polls.question,
-      status: activities.status,
-      resultsIdentifiable: polls.resultsIdentifiable,
-      closedAt: activities.closedAt,
-    })
-    .from(activities)
-    .innerJoin(polls, eq(polls.activityId, activities.id))
-    .where(eq(activities.id, pollId))
-    .limit(1);
-  const poll = pollRows[0] ?? null;
-  if (!poll || access.talk.id !== poll.talkId) {
+  const instance = await loadTalkActivity(access.talk.id, pollId, db);
+  if (!instance) {
     return null;
   }
 
-  const cached = fresh ? null : readCachedPollData(pollId);
+  // Always read the poll definition. Status changes (launch/close) must be
+  // immediate even if the option/count data is still cached.
+  const [definition] = await db
+    .select({
+      question: polls.question,
+      resultsIdentifiable: polls.resultsIdentifiable,
+    })
+    .from(polls)
+    .where(eq(polls.activityId, pollId))
+    .limit(1);
+  if (!definition) {
+    return null;
+  }
+  const poll: PollSource = {
+    id: pollId,
+    talkId: instance.talkId,
+    question: definition.question,
+    status: instance.status,
+    resultsIdentifiable: definition.resultsIdentifiable,
+    closedAt: instance.closedAt,
+  };
+
+  const cacheKey = `${instance.talkId}:${pollId}`;
+  const cached = fresh ? null : readCachedPollData(cacheKey);
   if (cached) {
     return buildPollResultsPayload({
       poll,
       ...cached.data,
-      attendees: await countTalkAttendees(poll.talkId, db),
+      attendees: await countTalkAttendees(instance.talkId, db),
     });
   }
 
@@ -191,6 +203,7 @@ export async function loadPollResults(
     .leftJoin(
       pollVoteCounts,
       and(
+        eq(pollVoteCounts.instanceId, instance.instanceId),
         eq(pollVoteCounts.pollId, pollOptions.pollId),
         eq(pollVoteCounts.optionId, pollOptions.id),
       ),
@@ -218,17 +231,22 @@ export async function loadPollResults(
           .from(pollVotes)
           .leftJoin(appUsers, eq(appUsers.id, pollVotes.userId))
           .leftJoin(talkGuests, eq(talkGuests.id, pollVotes.guestId))
-          .where(eq(pollVotes.pollId, pollId))
+          .where(
+            and(
+              eq(pollVotes.instanceId, instance.instanceId),
+              eq(pollVotes.pollId, pollId),
+            ),
+          )
       ).flatMap((row) =>
         row.name === null ? [] : [{ optionId: row.optionId, name: row.name }],
       )
     : undefined;
 
   const data = { options, counts, votes };
-  writeCachedPollData(pollId, data);
+  writeCachedPollData(cacheKey, data);
   return buildPollResultsPayload({
     poll,
     ...data,
-    attendees: await countTalkAttendees(poll.talkId, db),
+    attendees: await countTalkAttendees(instance.talkId, db),
   });
 }

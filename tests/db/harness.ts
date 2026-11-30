@@ -11,7 +11,7 @@ const MIGRATIONS_DIR = fileURLToPath(
 );
 
 /** Minimal stand-ins for the Supabase auth/storage schemas and API roles. */
-const FAKE_SUPABASE_SETUP = `
+export const FAKE_SUPABASE_SETUP = `
 create schema if not exists auth;
 create table auth.users (
   id uuid primary key,
@@ -162,8 +162,12 @@ export async function seedPoll(
 ): Promise<{ pollId: string; optionIds: string[] }> {
   const pollId = crypto.randomUUID();
   await db.query(
-    "insert into public.activities (id, talk_id, type, status) values ($1, $2, 'poll', 'ready')",
-    [pollId, talkId],
+    "insert into public.activities (id, type) values ($1, 'poll')",
+    [pollId],
+  );
+  await db.query(
+    "insert into public.talk_activities (talk_id, activity_id, status) values ($1, $2, 'ready')",
+    [talkId, pollId],
   );
   await db.query(
     "insert into public.polls (activity_id, question, results_identifiable) values ($1, $2, $3)",
@@ -194,8 +198,12 @@ export async function seedQuiz(
 ): Promise<{ quizId: string; optionIds: string[] }> {
   const quizId = crypto.randomUUID();
   await db.query(
-    "insert into public.activities (id, talk_id, type, status) values ($1, $2, 'quiz', 'ready')",
-    [quizId, talkId],
+    "insert into public.activities (id, type) values ($1, 'quiz')",
+    [quizId],
+  );
+  await db.query(
+    "insert into public.talk_activities (talk_id, activity_id, status) values ($1, $2, 'ready')",
+    [talkId, quizId],
   );
   await db.query(
     "insert into public.quizzes (activity_id, question, results_identifiable) values ($1, $2, $3)",
@@ -228,8 +236,12 @@ export async function seedTextActivity(
 ): Promise<string> {
   const activityId = crypto.randomUUID();
   await db.query(
-    "insert into public.activities (id, talk_id, type, status) values ($1, $2, 'text', $3)",
-    [activityId, talkId, opts.status ?? "ready"],
+    "insert into public.activities (id, type) values ($1, 'text')",
+    [activityId],
+  );
+  await db.query(
+    "insert into public.talk_activities (talk_id, activity_id, status) values ($1, $2, $3)",
+    [talkId, activityId, opts.status ?? "ready"],
   );
   await db.query(
     "insert into public.text_activities (activity_id, prompt, criteria, results_identifiable) values ($1, $2, $3, $4)",
@@ -253,8 +265,12 @@ export async function seedCloudActivity(
 ): Promise<string> {
   const activityId = crypto.randomUUID();
   await db.query(
-    "insert into public.activities (id, talk_id, type, status) values ($1, $2, 'cloud', $3)",
-    [activityId, talkId, opts.status ?? "ready"],
+    "insert into public.activities (id, type) values ($1, 'cloud')",
+    [activityId],
+  );
+  await db.query(
+    "insert into public.talk_activities (talk_id, activity_id, status) values ($1, $2, $3)",
+    [talkId, activityId, opts.status ?? "ready"],
   );
   await db.query(
     "insert into public.cloud_activities (activity_id, prompt) values ($1, $2)",
@@ -263,7 +279,34 @@ export async function seedCloudActivity(
   return activityId;
 }
 
-/** Places an activity in the gap after `afterSlide`. */
+/** Assigns a definition to another talk as a fresh ready instance. */
+export async function assignActivity(
+  db: Db,
+  talkId: string,
+  activityId: string,
+): Promise<string> {
+  const result = await exec(
+    db,
+    "insert into public.talk_activities (talk_id, activity_id, status) values ($1, $2, 'ready') returning id",
+    [talkId, activityId],
+  );
+  return String(result[0].id);
+}
+
+/** The instance id of a definition's seeded assignment. */
+export async function getInstanceId(
+  db: Db,
+  activityId: string,
+): Promise<string> {
+  const rows = await exec(
+    db,
+    "select id from public.talk_activities where activity_id = $1 limit 1",
+    [activityId],
+  );
+  return String(rows[0]?.id);
+}
+
+/** Places an activity's instance in the gap after `afterSlide`. */
 export async function placeActivity(
   db: Db,
   activityId: string,
@@ -271,7 +314,9 @@ export async function placeActivity(
   position = 0,
 ): Promise<void> {
   await db.query(
-    "insert into public.talk_deck_activities (activity_id, after_slide, position) values ($1, $2, $3)",
+    `update public.talk_activities
+     set after_slide = $2, position = $3
+     where activity_id = $1`,
     [activityId, afterSlide, position],
   );
 }
@@ -285,19 +330,19 @@ export async function setStatus(
   // Tests routinely jump straight to a later state, so walk the path.
   if (status === "locked" || status === "closed") {
     await db.query(
-      `update public.activities
+      `update public.talk_activities
        set status = 'active', launched_at = coalesce(launched_at, now())
-       where id = $1 and status = 'ready'`,
+       where activity_id = $1 and status = 'ready'`,
       [activityId],
     );
   }
   const now = new Date().toISOString();
   await db.query(
-    `update public.activities
+    `update public.talk_activities
      set status = $1,
          launched_at = case when $1 = 'active' then $2 else launched_at end,
          closed_at = case when $1 = 'closed' then $2 else closed_at end
-     where id = $3`,
+     where activity_id = $3`,
     [status, now, activityId],
   );
 }

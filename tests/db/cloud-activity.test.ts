@@ -19,7 +19,8 @@ async function addIdea(
 ): Promise<string> {
   const id = crypto.randomUUID();
   await db.query(
-    "insert into public.cloud_answers (id, activity_id, user_id, body) values ($1, $2, $3, $4)",
+    `insert into public.cloud_answers (id, instance_id, activity_id, user_id, body)
+     values ($1, (select id from public.talk_activities where activity_id = $2 limit 1), $2, $3, $4)`,
     [id, activityId, userId, body],
   );
   return id;
@@ -63,7 +64,9 @@ describe("idea cloud migration", () => {
 
     const stored = await exec(
       db,
-      "select type, status from public.activities where id = $1",
+      `select a.type, ta.status from public.activities a
+       join public.talk_activities ta on ta.activity_id = a.id
+       where a.id = $1`,
       [activityId],
     );
 
@@ -100,7 +103,8 @@ describe("idea cloud migration", () => {
     const ready = await seedCloudActivity(db, readyTalk);
     const readyInsert = await attempt(
       db,
-      "insert into public.cloud_answers (activity_id, user_id, body) values ($1, $2, 'Too early')",
+      `insert into public.cloud_answers (instance_id, activity_id, user_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Too early')`,
       [ready, user.id],
     );
 
@@ -109,7 +113,8 @@ describe("idea cloud migration", () => {
     });
     const activeInsert = await attempt(
       db,
-      "insert into public.cloud_answers (activity_id, user_id, body) values ($1, $2, 'Just right')",
+      `insert into public.cloud_answers (instance_id, activity_id, user_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Just right')`,
       [active, user.id],
     );
 
@@ -118,7 +123,8 @@ describe("idea cloud migration", () => {
     });
     const closedInsert = await attempt(
       db,
-      "insert into public.cloud_answers (activity_id, user_id, body) values ($1, $2, 'Too late')",
+      `insert into public.cloud_answers (instance_id, activity_id, user_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Too late')`,
       [closed, user.id],
     );
 
@@ -142,11 +148,14 @@ describe("idea cloud migration", () => {
     await addIdea(db, activityId, user.id);
     const duplicate = await attempt(
       db,
-      "insert into public.cloud_answers (activity_id, user_id, body) values ($1, $2, 'Second idea')",
+      `insert into public.cloud_answers (instance_id, activity_id, user_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Second idea')`,
       [activityId, user.id],
     );
 
-    expect(duplicate?.message).toMatch(/cloud_answers_activity_user_unique/);
+    expect(duplicate?.message).toMatch(
+      /cloud_answers_instance_activity_user_unique/,
+    );
   });
 
   test("a guest can submit only one idea", async () => {
@@ -158,16 +167,20 @@ describe("idea cloud migration", () => {
     const guestId = await addGuest(db, talkId);
 
     await db.query(
-      "insert into public.cloud_answers (activity_id, guest_id, body) values ($1, $2, 'Guest idea')",
+      `insert into public.cloud_answers (instance_id, activity_id, guest_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Guest idea')`,
       [activityId, guestId],
     );
     const duplicate = await attempt(
       db,
-      "insert into public.cloud_answers (activity_id, guest_id, body) values ($1, $2, 'Second idea')",
+      `insert into public.cloud_answers (instance_id, activity_id, guest_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Second idea')`,
       [activityId, guestId],
     );
 
-    expect(duplicate?.message).toMatch(/cloud_answers_activity_guest_unique/);
+    expect(duplicate?.message).toMatch(
+      /cloud_answers_instance_activity_guest_unique/,
+    );
   });
 
   test("ideas are immutable and cannot be deleted directly", async () => {
@@ -205,7 +218,8 @@ describe("idea cloud migration", () => {
 
     await addIdea(db, activityId, user.id, "User idea");
     await db.query(
-      "insert into public.cloud_answers (activity_id, guest_id, body) values ($1, $2, 'Guest idea')",
+      `insert into public.cloud_answers (instance_id, activity_id, guest_id, body)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Guest idea')`,
       [activityId, guestId],
     );
 

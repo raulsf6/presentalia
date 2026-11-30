@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  assignActivity,
   attempt,
   attemptAs,
   createDb,
   exec,
+  getInstanceId,
   makeUser,
   seedPoll,
   seedTalk,
@@ -19,6 +21,7 @@ type Fixture = {
   member2: TestUser;
   talkId: string;
   pollId: string;
+  instanceId: string;
   optionIds: string[];
 };
 
@@ -37,6 +40,7 @@ async function setup(): Promise<Fixture> {
     member2,
     talkId,
     pollId,
+    instanceId: await getInstanceId(db, pollId),
     optionIds,
   };
 }
@@ -48,6 +52,7 @@ describe("migration", () => {
       "talks",
       "talk_roster",
       "activities",
+      "talk_activities",
       "polls",
       "poll_options",
       "poll_votes",
@@ -81,14 +86,14 @@ describe("voting", () => {
     await setStatus(f.db, f.pollId, "active");
     await exec(
       f.db,
-      "insert into public.poll_votes (poll_id, user_id, option_id) values ($1, $2, $3)",
-      [f.pollId, f.member.id, f.optionIds[0]],
+      "insert into public.poll_votes (instance_id, poll_id, user_id, option_id) values ($1, $2, $3, $4)",
+      [f.instanceId, f.pollId, f.member.id, f.optionIds[0]],
     );
 
     const counts = await exec(
       f.db,
-      "select option_id, votes from public.poll_vote_counts where poll_id = $1",
-      [f.pollId],
+      "select option_id, votes from public.poll_vote_counts where poll_id = $1 and instance_id = $2",
+      [f.pollId, f.instanceId],
     );
     expect(counts).toHaveLength(1);
     expect(counts[0]?.option_id).toBe(f.optionIds[0]);
@@ -100,17 +105,56 @@ describe("voting", () => {
     await setStatus(f.db, f.pollId, "active");
     await exec(
       f.db,
-      "insert into public.poll_votes (poll_id, user_id, option_id) values ($1, $2, $3)",
-      [f.pollId, f.member.id, f.optionIds[0]],
+      "insert into public.poll_votes (instance_id, poll_id, user_id, option_id) values ($1, $2, $3, $4)",
+      [f.instanceId, f.pollId, f.member.id, f.optionIds[0]],
     );
     const error = await attempt(
       f.db,
-      "insert into public.poll_votes (poll_id, user_id, option_id) values ($1, $2, $3)",
-      [f.pollId, f.member.id, f.optionIds[1]],
+      "insert into public.poll_votes (instance_id, poll_id, user_id, option_id) values ($1, $2, $3, $4)",
+      [f.instanceId, f.pollId, f.member.id, f.optionIds[1]],
     );
     expect(error?.message).toMatch(
       /duplicate key value violates unique constraint/,
     );
+  });
+
+  test("the same poll in two talks tallies two independent counts", async () => {
+    const db = await createDb();
+    const member = await makeUser(db, "member@example.com");
+    const talkA = await seedTalk(db, "Talk A", [member.email]);
+    const talkB = await seedTalk(db, "Talk B", [member.email]);
+    const { pollId, optionIds } = await seedPoll(db, talkA);
+    const instanceA = await getInstanceId(db, pollId);
+    const instanceB = await assignActivity(db, talkB, pollId);
+    await setStatus(db, pollId, "active");
+
+    await exec(
+      db,
+      "insert into public.poll_votes (instance_id, poll_id, user_id, option_id) values ($1, $2, $3, $4)",
+      [instanceA, pollId, member.id, optionIds[0]],
+    );
+    await exec(
+      db,
+      "insert into public.poll_votes (instance_id, poll_id, user_id, option_id) values ($1, $2, $3, $4)",
+      [instanceB, pollId, member.id, optionIds[1]],
+    );
+
+    const counts = await exec(
+      db,
+      "select instance_id, option_id, votes from public.poll_vote_counts where poll_id = $1 order by instance_id",
+      [pollId],
+    );
+    expect(counts).toHaveLength(2);
+    expect(
+      counts.find(
+        (r) => r.instance_id === instanceA && r.option_id === optionIds[0],
+      )?.votes,
+    ).toBe(1);
+    expect(
+      counts.find(
+        (r) => r.instance_id === instanceB && r.option_id === optionIds[1],
+      )?.votes,
+    ).toBe(1);
   });
 
   test("the counts trigger tallies multiple votes", async () => {
@@ -118,18 +162,18 @@ describe("voting", () => {
     await setStatus(f.db, f.pollId, "active");
     await exec(
       f.db,
-      "insert into public.poll_votes (poll_id, user_id, option_id) values ($1, $2, $3)",
-      [f.pollId, f.member.id, f.optionIds[0]],
+      "insert into public.poll_votes (instance_id, poll_id, user_id, option_id) values ($1, $2, $3, $4)",
+      [f.instanceId, f.pollId, f.member.id, f.optionIds[0]],
     );
     await exec(
       f.db,
-      "insert into public.poll_votes (poll_id, user_id, option_id) values ($1, $2, $3)",
-      [f.pollId, f.member2.id, f.optionIds[0]],
+      "insert into public.poll_votes (instance_id, poll_id, user_id, option_id) values ($1, $2, $3, $4)",
+      [f.instanceId, f.pollId, f.member2.id, f.optionIds[0]],
     );
     const counts = await exec(
       f.db,
-      "select option_id, votes from public.poll_vote_counts where poll_id = $1 order by option_id",
-      [f.pollId],
+      "select option_id, votes from public.poll_vote_counts where poll_id = $1 and instance_id = $2 order by option_id",
+      [f.pollId, f.instanceId],
     );
     const total = counts.reduce((sum, row) => sum + Number(row.votes), 0);
     expect(total).toBe(2);
@@ -144,16 +188,16 @@ describe("voting", () => {
     await setStatus(f.db, f.pollId, "active");
     await exec(
       f.db,
-      "insert into public.poll_votes (poll_id, user_id, option_id) values ($1, $2, $3)",
-      [f.pollId, f.member.id, f.optionIds[0]],
+      "insert into public.poll_votes (instance_id, poll_id, user_id, option_id) values ($1, $2, $3, $4)",
+      [f.instanceId, f.pollId, f.member.id, f.optionIds[0]],
     );
 
     await exec(f.db, "delete from auth.users where id = $1", [f.member.id]);
 
     const counts = await exec(
       f.db,
-      "select votes from public.poll_vote_counts where poll_id = $1 and option_id = $2",
-      [f.pollId, f.optionIds[0]],
+      "select votes from public.poll_vote_counts where poll_id = $1 and instance_id = $2 and option_id = $3",
+      [f.pollId, f.instanceId, f.optionIds[0]],
     );
     expect(Number(counts[0]?.votes)).toBe(0);
   });
@@ -168,13 +212,52 @@ describe("activity lifecycle", () => {
     // so the violating update runs as owner.
     const error = await attempt(
       f.db,
-      `update public.activities set status = 'active', launched_at = now()
-       where id = $1`,
+      `update public.talk_activities set status = 'active', launched_at = now()
+       where activity_id = $1`,
       [secondPollId],
     );
     expect(error?.message).toMatch(
-      /duplicate key value violates unique constraint "activities_one_active_per_talk"/,
+      /duplicate key value violates unique constraint "talk_activities_one_live"/,
     );
+  });
+
+  test("an instance can only be removed from a talk while it is ready", async () => {
+    const f = await setup();
+    await setStatus(f.db, f.pollId, "active");
+    const error = await attempt(
+      f.db,
+      "delete from public.talk_activities where activity_id = $1",
+      [f.pollId],
+    );
+    expect(error?.message).toMatch(/started activities cannot be removed/);
+  });
+
+  test("a definition that has run in any talk cannot be deleted", async () => {
+    const f = await setup();
+    await setStatus(f.db, f.pollId, "active");
+    const error = await attempt(
+      f.db,
+      "delete from public.activities where id = $1",
+      [f.pollId],
+    );
+    expect(error?.message).toMatch(/cannot be deleted/);
+  });
+
+  test("deleting a talk removes its instances but keeps the definitions", async () => {
+    const f = await setup();
+    await exec(f.db, "delete from public.talks where id = $1", [f.talkId]);
+    const instances = await exec(
+      f.db,
+      "select id from public.talk_activities where activity_id = $1",
+      [f.pollId],
+    );
+    const definitions = await exec(
+      f.db,
+      "select id from public.activities where id = $1",
+      [f.pollId],
+    );
+    expect(instances).toHaveLength(0);
+    expect(definitions).toHaveLength(1);
   });
 });
 

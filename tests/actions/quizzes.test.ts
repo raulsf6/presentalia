@@ -38,7 +38,7 @@ vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
 }));
 
-import { activities, quizOptions, quizzes } from "@/db/schema";
+import { activities, quizOptions, quizzes, talkActivities } from "@/db/schema";
 import { createQuizAction } from "@/actions/quizzes";
 
 function quizForm(options: string[], correctIndex: string | null) {
@@ -103,7 +103,7 @@ describe("createQuizAction", () => {
     expect(mocks.requireTalkManager).toHaveBeenCalledWith("talk-1");
     expect(mocks.inserts[0]).toEqual({
       table: activities,
-      values: { talkId: "talk-1", type: "quiz", status: "ready" },
+      values: { type: "quiz", ownerUserId: "presenter-1" },
     });
     expect(mocks.inserts[1]).toEqual({
       table: quizzes,
@@ -120,6 +120,10 @@ describe("createQuizAction", () => {
         { quizId: "quiz-1", label: "B", position: 1, isCorrect: true },
         { quizId: "quiz-1", label: "C", position: 2, isCorrect: false },
       ],
+    });
+    expect(mocks.inserts[3]).toEqual({
+      table: talkActivities,
+      values: { talkId: "talk-1", activityId: "quiz-1", status: "ready" },
     });
     expect(mocks.updateTag).toHaveBeenCalledWith("activities:talk-1");
     expect(mocks.redirect).toHaveBeenCalledWith(

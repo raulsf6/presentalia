@@ -23,8 +23,11 @@ export function QuizLiveResults({
     initial,
     url:
       endpoint ??
-      `/api/quizzes/${initial.quiz.id}/results${projector ? "?display=projector" : ""}`,
+      `/api/quizzes/${initial.quiz.id}/results?talkId=${initial.quiz.talkId}${
+        projector ? "&display=projector" : ""
+      }`,
     isActive: quizIsActive,
+    talkId: initial.quiz.talkId,
     activityId: initial.quiz.id,
   });
 

@@ -42,6 +42,7 @@ export type LiveEventBusOptions = {
 export type LiveEventBus = {
   subscribe(talkId: string, listener: LiveEventListener): () => void;
   subscribeToActivityResults(
+    talkId: string,
     activityId: string,
     listener: LiveEventListener,
   ): () => void;
@@ -123,14 +124,15 @@ export function createLiveEventBus({
       activityId?: unknown;
     };
 
-    // Result updates go only to one activity's results viewers. Status
-    // changes (scope "status") also reach the talk overview and, when an
-    // activity is present, that activity's results viewers.
+    // Result updates go only to one talk's results viewers for that
+    // activity; a definition shared across talks never cross-notifies.
+    // Status changes (scope "status") also reach the talk overview and,
+    // when an activity is present, that talk's results viewers for it.
     if (scope !== "results" && typeof talkId === "string") {
       notify(talkListeners, talkId);
     }
-    if (typeof activityId === "string") {
-      notify(activityListeners, activityId);
+    if (typeof talkId === "string" && typeof activityId === "string") {
+      notify(activityListeners, `${talkId}:${activityId}`);
     }
   }
 
@@ -253,8 +255,12 @@ export function createLiveEventBus({
       return addListener(talkListeners, talkId, listener);
     },
 
-    subscribeToActivityResults(activityId, listener) {
-      return addListener(activityListeners, activityId, listener);
+    subscribeToActivityResults(talkId, activityId, listener) {
+      return addListener(
+        activityListeners,
+        `${talkId}:${activityId}`,
+        listener,
+      );
     },
 
     stop() {
@@ -291,12 +297,17 @@ export function subscribeToTalkStatus(
   return getLiveEventBus().subscribe(talkId, listener);
 }
 
-/** Subscribes to result changes for one activity. */
+/** Subscribes to result changes for one activity in one talk. */
 export function subscribeToActivityResults(
+  talkId: string,
   activityId: string,
   listener: LiveEventListener,
 ): () => void {
-  return getLiveEventBus().subscribeToActivityResults(activityId, listener);
+  return getLiveEventBus().subscribeToActivityResults(
+    talkId,
+    activityId,
+    listener,
+  );
 }
 
 type PublishOptions = {

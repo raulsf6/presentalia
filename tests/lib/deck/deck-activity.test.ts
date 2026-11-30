@@ -133,8 +133,8 @@ describe("loadDeckActivity", () => {
 
     const voter = await makeUser(pglite, "voter@example.com");
     await pglite.query(
-      `insert into public.poll_votes (poll_id, user_id, option_id)
-       values ($1, $2, $3)`,
+      `insert into public.poll_votes (instance_id, poll_id, user_id, option_id)
+       values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)`,
       [pollId, voter.id, optionIds[0]],
     );
 

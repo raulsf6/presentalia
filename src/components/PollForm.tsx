@@ -2,16 +2,25 @@
 
 import { useActionState, useState } from "react";
 
+import { createLibraryPollAction } from "@/actions/inventory";
 import { createPollAction, type PollActionResult } from "@/actions/polls";
 import { useT } from "@/components/I18nProvider";
 import { LoadingDots } from "@/components/LoadingDots";
 
 const initial: PollActionResult = { ok: true };
 
-export function PollForm({ talkId }: { talkId: string }) {
+/**
+ * The poll creation form. Inside a talk (`talkId` set) it creates the
+ * definition plus its ready instance; without one it creates an unassigned
+ * definition in the creator's inventory.
+ */
+export function PollForm({ talkId }: { talkId?: string }) {
   const t = useT();
   const [options, setOptions] = useState(["", ""]);
-  const action = createPollAction.bind(null, talkId);
+  const action =
+    talkId === undefined
+      ? createLibraryPollAction
+      : createPollAction.bind(null, talkId);
   const [state, formAction, pending] = useActionState(action, initial);
 
   return (

@@ -1,4 +1,7 @@
-import { getActivityTalkAccess } from "@/lib/activities/results-access";
+import {
+  getActivityTalkAccess,
+  requiredTalkIdParam,
+} from "@/lib/activities/results-access";
 import { loadTextResults } from "@/lib/activities/text-results";
 
 export async function GET(
@@ -6,7 +9,14 @@ export async function GET(
   { params }: { params: Promise<{ activityId: string }> },
 ) {
   const { activityId } = await params;
-  const access = await getActivityTalkAccess(activityId);
+  const talkId = requiredTalkIdParam(request);
+  if (!talkId) {
+    return Response.json(
+      { error: "A talkId query parameter is required." },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  const access = await getActivityTalkAccess(talkId, activityId);
   if (!access) {
     return Response.json(
       { error: "Join this talk to view results." },

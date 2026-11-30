@@ -1,8 +1,9 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
-import { activities, cloudActivities, cloudAnswers } from "@/db/schema";
+import { cloudActivities, cloudAnswers } from "@/db/schema";
 import type { ActivityStatus } from "@/lib/activities/activities";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
 import {
   CLOUD_DISPLAY_LIMIT,
   buildCloudItems,
@@ -87,27 +88,33 @@ export type LoadCloudResultsOptions = {
   db?: Db;
 };
 
-/** Loads results after the caller has authorized access to the activity's talk. */
+/** Loads results after the caller has authorized access to a talk the
+ * activity is assigned to. Results are scoped to that talk's instance. */
 export async function loadCloudResults(
   activityId: string,
   access: TalkAccess,
   { db = getDb() }: LoadCloudResultsOptions = {},
 ): Promise<CloudResultsPayload | null> {
-  const [activity] = await db
-    .select({
-      id: activities.id,
-      talkId: activities.talkId,
-      status: activities.status,
-      closedAt: activities.closedAt,
-      prompt: cloudActivities.prompt,
-    })
-    .from(activities)
-    .innerJoin(cloudActivities, eq(cloudActivities.activityId, activities.id))
-    .where(eq(activities.id, activityId))
-    .limit(1);
-  if (!activity || access.talk.id !== activity.talkId) {
+  const instance = await loadTalkActivity(access.talk.id, activityId, db);
+  if (!instance) {
     return null;
   }
+
+  const [definition] = await db
+    .select({ prompt: cloudActivities.prompt })
+    .from(cloudActivities)
+    .where(eq(cloudActivities.activityId, activityId))
+    .limit(1);
+  if (!definition) {
+    return null;
+  }
+  const activity = {
+    id: activityId,
+    talkId: instance.talkId,
+    status: instance.status as ActivityStatus,
+    closedAt: instance.closedAt,
+    prompt: definition.prompt,
+  };
 
   const entries = await db
     .select({
@@ -118,7 +125,12 @@ export async function loadCloudResults(
       createdAt: cloudAnswers.createdAt,
     })
     .from(cloudAnswers)
-    .where(eq(cloudAnswers.activityId, activityId))
+    .where(
+      and(
+        eq(cloudAnswers.instanceId, instance.instanceId),
+        eq(cloudAnswers.activityId, activityId),
+      ),
+    )
     .orderBy(asc(cloudAnswers.createdAt), asc(cloudAnswers.id));
 
   const attendee = !isManager(access);

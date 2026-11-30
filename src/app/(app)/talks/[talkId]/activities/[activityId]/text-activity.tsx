@@ -93,6 +93,7 @@ export async function TextActivity({
               </p>
             </div>
             <ActivityAdminControls
+              talkId={talkId}
               activityId={activityId}
               kind="text"
               status="ready"
@@ -103,6 +104,7 @@ export async function TextActivity({
         ) : (
           <section className="card p-6">
             <TextAnswerForm
+              talkId={talkId}
               activityId={activityId}
               criteria={config.criteria}
             />

@@ -79,6 +79,7 @@ export const en = {
     "You don't have access to any talks yet. Ask an admin or presenter to add you to a talk.",
   "talks.owner": "Owner:",
   "talks.slidesAvailable": "📄 Slides available",
+  "talks.inventoryLink": "My activities",
 
   "talk.joinQr": "Join QR",
   "talk.joinedAs": "Joined as {name}",
@@ -108,6 +109,9 @@ export const en = {
     "Delete {name}? This removes its attendee roster, polls and votes, and the uploaded slides, and revokes all attendee access. This cannot be undone.",
   "talk.deleting": "Deleting…",
   "talk.deleteYes": "Yes, delete this talk",
+  "talk.cloneButton": "Clone talk",
+  "talk.cloning": "Cloning…",
+  "talk.cloneSuffix": " (copy)",
 
   "activity.type.poll": "Poll",
   "activity.type.quiz": "Quiz",
@@ -169,6 +173,26 @@ export const en = {
   "activities.section.closed": "Closed",
   "activities.manage": "Manage →",
   "activities.results": "Results →",
+  "activities.fromInventory": "From my activities →",
+
+  "inventory.title": "My activities",
+  "inventory.subtitle":
+    "Your reusable activities. Assign them to any talk you manage; every activity you create in a talk also lands here.",
+  "inventory.new": "+ New activity",
+  "inventory.newSubtitle":
+    "Create it in your inventory first, then assign it whenever you need it.",
+  "inventory.empty":
+    "No activities yet. Every activity you create in a talk also lands here.",
+  "inventory.unassigned": "Not assigned to any talk yet.",
+  "inventory.assignedTo": "Used in: {talks}",
+  "inventory.assign": "Assign →",
+  "inventory.assigning": "Assigning…",
+  "inventory.duplicate": "Duplicate",
+  "inventory.delete": "Delete…",
+  "inventory.deleteConfirm":
+    "Delete this activity from your inventory? It can only be deleted while it has never run in any talk; talks that already ran it keep their results.",
+  "inventory.deleteYes": "Yes, delete it",
+  "inventory.copySuffix": " (copy)",
   "activities.chooseSubtitle": "{name} — choose what to create.",
   "activities.types": "Activity types",
   "activities.create": "Create →",
@@ -627,6 +651,11 @@ export const en = {
     "Another activity is already live for this talk.",
   "errors.activity.notActive": "This activity is not active.",
   "errors.activity.updateFailed": "Could not update the activity.",
+  "errors.inventory.notYours": "That activity is not in your inventory.",
+  "errors.inventory.alreadyAssigned":
+    "This activity is already assigned to that talk.",
+  "errors.inventory.hasRun":
+    "This activity has already run in a talk, so it cannot be removed.",
   "errors.poll.noAccess": "You don't have access to this poll.",
   "errors.poll.notOpen": "This poll is not open for voting.",
   "errors.poll.voteRejected": "This vote was not accepted.",

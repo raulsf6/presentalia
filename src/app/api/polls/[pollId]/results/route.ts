@@ -1,12 +1,22 @@
 import { loadPollResults } from "@/lib/activities/poll-results";
-import { getActivityTalkAccess } from "@/lib/activities/results-access";
+import {
+  getActivityTalkAccess,
+  requiredTalkIdParam,
+} from "@/lib/activities/results-access";
 
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ pollId: string }> },
 ) {
   const { pollId } = await params;
-  const access = await getActivityTalkAccess(pollId);
+  const talkId = requiredTalkIdParam(request);
+  if (!talkId) {
+    return Response.json(
+      { error: "A talkId query parameter is required." },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  const access = await getActivityTalkAccess(talkId, pollId);
   if (!access) {
     return Response.json(
       { error: "Join this talk to view poll results." },

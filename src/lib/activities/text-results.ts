@@ -1,8 +1,7 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 
 import { getDb, type Db } from "@/db";
 import {
-  activities,
   appUsers,
   talkGuests,
   textActivities,
@@ -11,6 +10,7 @@ import {
   textRankings,
 } from "@/db/schema";
 import type { ActivityStatus } from "@/lib/activities/activities";
+import { loadTalkActivity } from "@/lib/activities/talk-activities";
 import { attendeeVoteKey, type TalkAccess } from "@/lib/talks/membership";
 import { countTalkAttendees } from "@/lib/talks/talk-attendees";
 export type TextResultsMode = "waiting" | "ranking" | "ranked" | "unranked";
@@ -220,29 +220,39 @@ export type LoadTextResultsOptions = {
   projector?: boolean;
 };
 
-/** Loads results after the caller has authorized access to the activity's talk. */
+/** Loads results after the caller has authorized access to a talk the
+ * activity is assigned to. Results are scoped to that talk's instance. */
 export async function loadTextResults(
   activityId: string,
   access: TalkAccess,
   { db = getDb(), projector = false }: LoadTextResultsOptions = {},
 ): Promise<TextResultsPayload | null> {
-  const [activity] = await db
+  const instance = await loadTalkActivity(access.talk.id, activityId, db);
+  if (!instance) {
+    return null;
+  }
+
+  const [definition] = await db
     .select({
-      id: activities.id,
-      talkId: activities.talkId,
-      status: activities.status,
-      closedAt: activities.closedAt,
       prompt: textActivities.prompt,
       criteria: textActivities.criteria,
       resultsIdentifiable: textActivities.resultsIdentifiable,
     })
-    .from(activities)
-    .innerJoin(textActivities, eq(textActivities.activityId, activities.id))
-    .where(eq(activities.id, activityId))
+    .from(textActivities)
+    .where(eq(textActivities.activityId, activityId))
     .limit(1);
-  if (!activity || access.talk.id !== activity.talkId) {
+  if (!definition) {
     return null;
   }
+  const activity = {
+    id: activityId,
+    talkId: instance.talkId,
+    status: instance.status as ActivityStatus,
+    closedAt: instance.closedAt,
+    prompt: definition.prompt,
+    criteria: definition.criteria,
+    resultsIdentifiable: definition.resultsIdentifiable,
+  };
 
   const [answerRows, runRows] = await Promise.all([
     db
@@ -258,7 +268,12 @@ export async function loadTextResults(
       .from(textAnswers)
       .leftJoin(appUsers, eq(appUsers.id, textAnswers.userId))
       .leftJoin(talkGuests, eq(talkGuests.id, textAnswers.guestId))
-      .where(eq(textAnswers.activityId, activityId))
+      .where(
+        and(
+          eq(textAnswers.instanceId, instance.instanceId),
+          eq(textAnswers.activityId, activityId),
+        ),
+      )
       .orderBy(asc(textAnswers.createdAt), asc(textAnswers.id)),
     db
       .select({
@@ -272,7 +287,12 @@ export async function loadTextResults(
         summary: textRankingRuns.summary,
       })
       .from(textRankingRuns)
-      .where(eq(textRankingRuns.activityId, activityId))
+      .where(
+        and(
+          eq(textRankingRuns.instanceId, instance.instanceId),
+          eq(textRankingRuns.activityId, activityId),
+        ),
+      )
       .orderBy(desc(textRankingRuns.startedAt)),
   ]);
 

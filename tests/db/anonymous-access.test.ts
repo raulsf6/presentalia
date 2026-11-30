@@ -106,12 +106,12 @@ describe("anonymous talk access migration", () => {
 
     await exec(
       db,
-      "insert into public.poll_votes (poll_id, guest_id, option_id) values ($1, $2, $3)",
+      "insert into public.poll_votes (instance_id, poll_id, guest_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [pollId, guestId, optionIds[0]],
     );
     const duplicate = await attempt(
       db,
-      "insert into public.poll_votes (poll_id, guest_id, option_id) values ($1, $2, $3)",
+      "insert into public.poll_votes (instance_id, poll_id, guest_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [pollId, guestId, optionIds[1]],
     );
     const counts = await exec(
@@ -136,12 +136,12 @@ describe("anonymous talk access migration", () => {
 
     const neither = await attempt(
       db,
-      "insert into public.poll_votes (poll_id, option_id) values ($1, $2)",
+      "insert into public.poll_votes (instance_id, poll_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2)",
       [pollId, optionIds[0]],
     );
     const both = await attempt(
       db,
-      "insert into public.poll_votes (poll_id, user_id, guest_id, option_id) values ($1, $2, $3, $4)",
+      "insert into public.poll_votes (instance_id, poll_id, user_id, guest_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3, $4)",
       [pollId, user.id, guestId, optionIds[0]],
     );
 
@@ -159,7 +159,7 @@ describe("anonymous talk access migration", () => {
     await setStatus(db, pollId, "active");
     await exec(
       db,
-      "insert into public.poll_votes (poll_id, guest_id, option_id) values ($1, $2, $3)",
+      "insert into public.poll_votes (instance_id, poll_id, guest_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [pollId, guestId, optionIds[0]],
     );
 
@@ -181,12 +181,12 @@ describe("anonymous talk access migration", () => {
 
     await exec(
       db,
-      "insert into public.text_answers (activity_id, guest_id, body) values ($1, $2, 'Guest answer')",
+      "insert into public.text_answers (instance_id, activity_id, guest_id, body) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Guest answer')",
       [activityId, guestId],
     );
     const duplicate = await attempt(
       db,
-      "insert into public.text_answers (activity_id, guest_id, body) values ($1, $2, 'Again')",
+      "insert into public.text_answers (instance_id, activity_id, guest_id, body) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Again')",
       [activityId, guestId],
     );
     const answers = await exec(
@@ -208,7 +208,7 @@ describe("anonymous talk access migration", () => {
     const activityId = await seedTextActivity(db, talkId, { status: "active" });
     await exec(
       db,
-      "insert into public.text_answers (activity_id, guest_id, body) values ($1, $2, 'Guest answer')",
+      "insert into public.text_answers (instance_id, activity_id, guest_id, body) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Guest answer')",
       [activityId, guestId],
     );
 
@@ -235,12 +235,12 @@ describe("anonymous talk access migration", () => {
     await setStatus(db, pollId, "active");
     await exec(
       db,
-      "insert into public.poll_votes (poll_id, guest_id, option_id) values ($1, $2, $3)",
+      "insert into public.poll_votes (instance_id, poll_id, guest_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [pollId, guestId, optionIds[0]],
     );
     await exec(
       db,
-      "insert into public.text_answers (activity_id, guest_id, body) values ($1, $2, 'Guest answer')",
+      "insert into public.text_answers (instance_id, activity_id, guest_id, body) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Guest answer')",
       [activityId, textGuestId],
     );
 

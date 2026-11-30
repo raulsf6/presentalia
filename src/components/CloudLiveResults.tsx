@@ -56,8 +56,11 @@ export function CloudLiveResults({
   const t = useT();
   const { payload, accessRevoked } = useLiveResults({
     initial,
-    url: endpoint ?? `/api/cloud/${initial.activity.id}/results`,
+    url:
+      endpoint ??
+      `/api/cloud/${initial.activity.id}/results?talkId=${initial.activity.talkId}`,
     isActive: cloudIsLive,
+    talkId: initial.activity.talkId,
     activityId: initial.activity.id,
   });
 

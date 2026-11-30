@@ -4,8 +4,14 @@ import { beforeEach, describe, expect, test } from "vitest";
 import type { Db } from "@/db";
 import * as schema from "@/db/schema";
 import type { GuestTalkAccess } from "@/lib/talks/membership";
-import { clearPollResultsCache, loadPollResults } from "@/lib/activities/poll-results";
-import { clearQuizResultsCache, loadQuizResults } from "@/lib/activities/quiz-results";
+import {
+  clearPollResultsCache,
+  loadPollResults,
+} from "@/lib/activities/poll-results";
+import {
+  clearQuizResultsCache,
+  loadQuizResults,
+} from "@/lib/activities/quiz-results";
 import { loadTextResults } from "@/lib/activities/text-results";
 import {
   createDb,
@@ -49,7 +55,7 @@ describe("guest results", () => {
     await setStatus(pglite, pollId, "active");
     await exec(
       pglite,
-      "insert into public.poll_votes (poll_id, guest_id, option_id) values ($1, $2, $3)",
+      "insert into public.poll_votes (instance_id, poll_id, guest_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [pollId, guestId, optionIds[0]],
     );
 
@@ -82,7 +88,7 @@ describe("guest results", () => {
     await setStatus(pglite, quizId, "active");
     await exec(
       pglite,
-      "insert into public.quiz_votes (quiz_id, guest_id, option_id) values ($1, $2, $3)",
+      "insert into public.quiz_votes (instance_id, quiz_id, guest_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [quizId, guestId, optionIds[0]],
     );
 
@@ -128,7 +134,7 @@ describe("guest results", () => {
     });
     await exec(
       pglite,
-      "insert into public.text_answers (activity_id, guest_id, body) values ($1, $2, 'Guest answer')",
+      "insert into public.text_answers (instance_id, activity_id, guest_id, body) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, 'Guest answer')",
       [activityId, guestId],
     );
     await setStatus(pglite, activityId, "closed");
@@ -167,7 +173,7 @@ describe("guest results", () => {
     await setStatus(pglite, pollId, "active");
     await exec(
       pglite,
-      "insert into public.poll_votes (poll_id, guest_id, option_id) values ($1, $2, $3)",
+      "insert into public.poll_votes (instance_id, poll_id, guest_id, option_id) values ((select id from public.talk_activities where activity_id = $1 limit 1), $1, $2, $3)",
       [pollId, guestId, optionIds[0]],
     );
 
