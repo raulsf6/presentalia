@@ -1,5 +1,6 @@
 "use client";
 
+import { ActivityTypeBadge } from "@/components/ActivityTypeBadge";
 import { AnsweredCounter } from "@/components/AnsweredCounter";
 import { useT } from "@/components/I18nProvider";
 import { useLiveResults } from "@/components/useLiveResults";
@@ -56,36 +57,39 @@ export function TextLiveResults({
 
   return (
     <section className={`flex flex-col ${large ? "gap-10" : "gap-7"}`}>
-      <header className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          {closed ? (
-            <span className="chip chip-closed">{t("status.closed")}</span>
-          ) : (
-            <span className="chip chip-live">
-              <span className="pulse-dot" />
-              {t("status.live")}
-            </span>
-          )}
-          <AnsweredCounter
-            answered={activity.totalAnswers}
-            attendees={attendees}
-            large={large}
-          />
+      <header className="flex items-start justify-between gap-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            {closed ? (
+              <span className="chip chip-closed">{t("status.closed")}</span>
+            ) : (
+              <span className="chip chip-live">
+                <span className="pulse-dot" />
+                {t("status.live")}
+              </span>
+            )}
+            <AnsweredCounter
+              answered={activity.totalAnswers}
+              attendees={attendees}
+              large={large}
+            />
+          </div>
+          <h1
+            className={`font-display text-ink tracking-tight ${
+              large
+                ? "text-3xl leading-tight md:text-4xl"
+                : "text-2xl md:text-3xl"
+            }`}
+          >
+            {activity.prompt}
+          </h1>
+          <p
+            className={`text-muted font-semibold ${large ? "text-lg" : "text-sm"}`}
+          >
+            {t("activity.rankedFor", { criteria: activity.criteria })}
+          </p>
         </div>
-        <h1
-          className={`font-display text-ink tracking-tight ${
-            large
-              ? "text-3xl leading-tight md:text-4xl"
-              : "text-2xl md:text-3xl"
-          }`}
-        >
-          {activity.prompt}
-        </h1>
-        <p
-          className={`text-muted font-semibold ${large ? "text-lg" : "text-sm"}`}
-        >
-          {t("activity.rankedFor", { criteria: activity.criteria })}
-        </p>
+        {large ? <ActivityTypeBadge type="text" size="lg" /> : null}
       </header>
 
       {mode === "waiting" ? (

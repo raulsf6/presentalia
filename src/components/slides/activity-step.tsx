@@ -14,6 +14,7 @@ import { PollLiveResults } from "@/components/PollLiveResults";
 import { LoadingDots } from "@/components/LoadingDots";
 import { QuizLiveResults } from "@/components/QuizLiveResults";
 import { TextLiveResults } from "@/components/TextLiveResults";
+import { ArrowRightIcon } from "@/components/icons";
 import type { CloudResultsPayload } from "@/lib/activities/cloud-results";
 import type { PollResultsPayload } from "@/lib/activities/poll-results";
 import type { QuizResultsPayload } from "@/lib/activities/quiz-results";
@@ -189,25 +190,25 @@ export function ActivityStep({
 
   return (
     <main className="bg-cream text-ink fixed inset-0 overflow-y-auto">
-      <div className="relative mx-auto flex min-h-full w-full max-w-6xl flex-col gap-8 px-8 py-8">
-        <div className="pointer-events-none absolute top-8 right-8 z-10">
-          <ActivityTypeBadge type={activity.type} size="lg" />
-        </div>
+      <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-8 px-8 py-8">
         {ownResults ? null : (
-          <header className="flex flex-col gap-5">
-            {statusChip(activity, t) || responses ? (
-              <div className="flex flex-wrap items-center gap-3">
-                {statusChip(activity, t)}
-                {responses ? (
-                  <span className="text-muted text-sm font-bold">
-                    {responses}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-            <h1 className="font-display max-w-[calc(100%-7rem)] min-w-0 text-3xl leading-tight tracking-tight md:text-4xl">
-              {activity.question}
-            </h1>
+          <header className="flex items-start justify-between gap-6">
+            <div className="flex min-w-0 flex-1 flex-col gap-5">
+              {statusChip(activity, t) || responses ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  {statusChip(activity, t)}
+                  {responses ? (
+                    <span className="text-muted text-sm font-bold">
+                      {responses}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              <h1 className="font-display min-w-0 text-3xl leading-tight tracking-tight md:text-4xl">
+                {activity.question}
+              </h1>
+            </div>
+            <ActivityTypeBadge type={activity.type} size="lg" />
           </header>
         )}
 
@@ -343,6 +344,7 @@ export function ActivityStep({
 
             <button type="button" onClick={onNext} className="btn btn-ghost">
               {t("activityStep.next")}
+              <ArrowRightIcon className="size-4 shrink-0" />
             </button>
           </div>
 

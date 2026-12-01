@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import { createLibraryQuizAction } from "@/actions/inventory";
@@ -23,6 +24,8 @@ export function QuizForm({ talkId }: { talkId?: string }) {
       ? createLibraryQuizAction
       : createQuizAction.bind(null, talkId);
   const [state, formAction, pending] = useActionState(action, initial);
+  const cancelHref =
+    talkId === undefined ? "/activities" : `/talks/${talkId}/activities`;
 
   function removeOption(index: number) {
     setOptions((current) =>
@@ -52,7 +55,7 @@ export function QuizForm({ talkId }: { talkId?: string }) {
         />
       </div>
 
-      <fieldset className="flex flex-col gap-2">
+      <fieldset className="flex flex-col gap-2.5">
         <legend className="text-ink mb-1 text-sm font-bold">
           {t("quiz.optionsLegend")}{" "}
           <span className="text-muted text-xs font-semibold">
@@ -62,54 +65,75 @@ export function QuizForm({ talkId }: { talkId?: string }) {
         <p className="text-muted -mt-1 mb-1 text-xs font-semibold">
           {t("quiz.correctHint")}
         </p>
-        {options.map((option, index) => (
-          <div key={index} className="flex items-center gap-2">
-            <input
-              type="radio"
-              name="correctIndex"
-              value={index}
-              required
-              aria-label={t("quiz.correctAria", { number: index + 1 })}
-              checked={correctIndex === index}
-              onChange={() => setCorrectIndex(index)}
-              className="accent-green size-4 shrink-0"
-            />
-            <input
-              name="options"
-              type="text"
-              required
-              maxLength={200}
-              aria-label={t("quiz.optionAria", { number: index + 1 })}
-              placeholder={t("quiz.optionPlaceholder", { number: index + 1 })}
-              className="input min-w-0 flex-1"
-              value={option}
-              onChange={(event) =>
-                setOptions((current) =>
-                  current.map((label, optionIndex) =>
-                    optionIndex === index ? event.target.value : label,
-                  ),
-                )
-              }
-            />
-            {options.length > 2 ? (
-              <button
-                type="button"
-                aria-label={t("quiz.removeOptionAria", {
-                  number: index + 1,
-                })}
-                onClick={() => removeOption(index)}
-                className="btn btn-ghost btn-small"
+        {options.map((option, index) => {
+          const isCorrect = correctIndex === index;
+          return (
+            <div
+              key={index}
+              className={`flex flex-wrap items-center gap-2 rounded-lg border-[2px] p-2 transition-colors ${
+                isCorrect
+                  ? "border-green bg-greensoft"
+                  : "border-transparent bg-transparent p-0"
+              }`}
+            >
+              <label
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border-[2px] px-2 py-1.5 text-xs font-bold transition-colors ${
+                  isCorrect
+                    ? "border-green bg-green text-white"
+                    : "border-ink/25 text-muted hover:border-ink hover:text-ink bg-white"
+                }`}
               >
-                {t("form.remove")}
-              </button>
-            ) : null}
-          </div>
-        ))}
+                <input
+                  type="radio"
+                  name="correctIndex"
+                  value={index}
+                  required
+                  aria-label={t("quiz.correctAria", { number: index + 1 })}
+                  checked={isCorrect}
+                  onChange={() => setCorrectIndex(index)}
+                  className="accent-green size-4 shrink-0"
+                />
+                <span>
+                  {isCorrect ? `✓ ${t("quiz.correctBadge")}` : index + 1}
+                </span>
+              </label>
+              <input
+                name="options"
+                type="text"
+                required
+                maxLength={200}
+                aria-label={t("quiz.optionAria", { number: index + 1 })}
+                placeholder={t("quiz.optionPlaceholder", { number: index + 1 })}
+                className="input min-w-0 flex-1"
+                value={option}
+                onChange={(event) =>
+                  setOptions((current) =>
+                    current.map((label, optionIndex) =>
+                      optionIndex === index ? event.target.value : label,
+                    ),
+                  )
+                }
+              />
+              {options.length > 2 ? (
+                <button
+                  type="button"
+                  aria-label={t("quiz.removeOptionAria", {
+                    number: index + 1,
+                  })}
+                  onClick={() => removeOption(index)}
+                  className="btn btn-ghost btn-small"
+                >
+                  {t("form.remove")}
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
         {options.length < 8 ? (
           <button
             type="button"
             onClick={() => setOptions((current) => [...current, ""])}
-            className="linky mt-1 w-fit"
+            className="btn btn-ghost btn-small mt-1 w-fit"
           >
             {t("quiz.addOption")}
           </button>
@@ -137,15 +161,20 @@ export function QuizForm({ talkId }: { talkId?: string }) {
           {t(state.errorKey, state.errorParams)}
         </p>
       ) : null}
-      <button type="submit" disabled={pending} className="btn w-fit">
-        {pending ? (
-          <>
-            {t("form.creating")} <LoadingDots />
-          </>
-        ) : (
-          t("quiz.create")
-        )}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={pending} className="btn w-fit">
+          {pending ? (
+            <>
+              {t("form.creating")} <LoadingDots />
+            </>
+          ) : (
+            t("quiz.create")
+          )}
+        </button>
+        <Link href={cancelHref} className="btn btn-ghost w-fit">
+          {t("common.cancel")}
+        </Link>
+      </div>
     </form>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -7,7 +8,9 @@ import {
   setAnonymousJoinOpenAction,
   setTalkPublicAction,
 } from "@/actions/anonymous-access";
+import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { useT } from "@/components/I18nProvider";
+import { ArrowRightIcon } from "@/components/icons";
 import {
   toErrorState,
   type ActionFailure,
@@ -98,11 +101,21 @@ export function PrivacySettings({
               {joinOpen ? t("privacy.closeJoining") : t("privacy.openJoining")}
             </button>
           </div>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-2">
             <span className="section-label">{t("privacy.joinLink")}</span>
-            <code className="text-ink/80 bg-cream2 overflow-x-auto rounded-md px-3 py-2 text-xs font-semibold">
-              {joinUrl}
-            </code>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="text-ink/80 bg-cream2 min-w-0 flex-1 overflow-x-auto rounded-md px-3 py-2 text-xs font-semibold">
+                {joinUrl}
+              </code>
+              <CopyLinkButton value={joinUrl} className="shrink-0" />
+            </div>
+            <Link
+              href={`/talks/${talkId}/join-qr`}
+              className="linky inline-flex w-fit items-center gap-1 text-xs"
+            >
+              {t("talk.joinQr")}
+              <ArrowRightIcon className="size-3.5 shrink-0" />
+            </Link>
           </div>
         </div>
       ) : null}

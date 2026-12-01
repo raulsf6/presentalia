@@ -36,17 +36,21 @@ function UserRoleEditor({
 }) {
   const t = useT();
   const [role, setRole] = useState(user.role);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<ErrorState | null>(null);
   const [pending, startTransition] = useTransition();
 
   function onChange(nextRole: string) {
     setRole(nextRole as AppRole);
     setError(null);
+    setSaved(false);
     startTransition(async () => {
       const result = await changeUserRoleAction(user.id, nextRole);
       if (!result.ok) {
         setRole(user.role);
         setError(toErrorState(result, "errors.users.roleUpdateFailed"));
+      } else {
+        setSaved(true);
       }
     });
   }
@@ -82,6 +86,10 @@ function UserRoleEditor({
       ) : error ? (
         <span role="alert" className="text-red max-w-48 text-xs font-bold">
           {t(error.key, error.params)}
+        </span>
+      ) : saved ? (
+        <span role="status" className="text-green text-xs font-bold">
+          {t("users.saved")}
         </span>
       ) : null}
     </div>
@@ -213,8 +221,8 @@ export function UserManager({
         ) : null}
 
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <div className="flex flex-col gap-3">
+            <div className="flex min-w-0 flex-col gap-1.5">
               <label htmlFor="user-email-filter" className="section-label">
                 {t("users.filterEmail")}
               </label>
@@ -335,7 +343,7 @@ export function UserManager({
                         title={user.email ?? undefined}
                       >
                         {user.email ?? t("common.noEmail")}
-                        {user.id === currentUserId ? t("common.you") : ""}
+                        {user.id === currentUserId ? ` ${t("common.you")}` : ""}
                       </span>
                       {user.emailVerifiedAt ? (
                         <span className="chip chip-slide mt-1 w-fit">

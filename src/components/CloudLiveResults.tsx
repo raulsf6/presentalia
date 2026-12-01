@@ -1,5 +1,6 @@
 "use client";
 
+import { ActivityTypeBadge } from "@/components/ActivityTypeBadge";
 import { AnsweredCounter } from "@/components/AnsweredCounter";
 import { useT } from "@/components/I18nProvider";
 import { useLiveResults } from "@/components/useLiveResults";
@@ -82,42 +83,45 @@ export function CloudLiveResults({
 
   return (
     <section className={`flex flex-col ${large ? "gap-10" : "gap-7"}`}>
-      <header className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          {closed ? (
-            <span className="chip chip-closed">{t("status.closed")}</span>
-          ) : (
-            <span className="chip chip-live">
-              <span className="pulse-dot" />
-              {t("status.live")}
-            </span>
-          )}
-          <AnsweredCounter
-            answered={activity.totalIdeas}
-            attendees={attendees}
-            large={large}
-          />
-          <span
-            className={`text-muted font-bold ${large ? "text-lg" : "text-sm"}`}
-          >
-            {t(
-              activity.totalIdeas === 1 ? "results.ideaOne" : "results.ideas",
-              {
-                total: activity.totalIdeas,
-                unique: activity.uniqueIdeas,
-              },
+      <header className="flex items-start justify-between gap-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            {closed ? (
+              <span className="chip chip-closed">{t("status.closed")}</span>
+            ) : (
+              <span className="chip chip-live">
+                <span className="pulse-dot" />
+                {t("status.live")}
+              </span>
             )}
-          </span>
+            <AnsweredCounter
+              answered={activity.totalIdeas}
+              attendees={attendees}
+              large={large}
+            />
+            <span
+              className={`text-muted font-bold ${large ? "text-lg" : "text-sm"}`}
+            >
+              {t(
+                activity.totalIdeas === 1 ? "results.ideaOne" : "results.ideas",
+                {
+                  total: activity.totalIdeas,
+                  unique: activity.uniqueIdeas,
+                },
+              )}
+            </span>
+          </div>
+          <h1
+            className={`font-display text-ink tracking-tight ${
+              large
+                ? "text-3xl leading-tight md:text-4xl"
+                : "text-2xl md:text-3xl"
+            }`}
+          >
+            {activity.prompt}
+          </h1>
         </div>
-        <h1
-          className={`font-display text-ink tracking-tight ${
-            large
-              ? "max-w-[calc(100%-7rem)] text-3xl leading-tight md:text-4xl"
-              : "text-2xl md:text-3xl"
-          }`}
-        >
-          {activity.prompt}
-        </h1>
+        {large ? <ActivityTypeBadge type="cloud" size="lg" /> : null}
       </header>
 
       {mode === "waiting" ? (

@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import { requestMagicLinkAction, type MagicLinkState } from "@/actions/auth";
 import { useT } from "@/components/I18nProvider";
 import { LoadingDots } from "@/components/LoadingDots";
+import { ArrowRightIcon } from "@/components/icons";
 
 const initial: MagicLinkState = { ok: false };
 
@@ -46,7 +47,10 @@ export function MagicLinkForm() {
             {t("login.sending")} <LoadingDots />
           </>
         ) : (
-          <>{t("login.send")}</>
+          <>
+            {t("login.send")}
+            <ArrowRightIcon className="size-4 shrink-0" />
+          </>
         )}
       </button>
       {!state.ok && state.errorKey ? (

@@ -5,7 +5,6 @@ import { Suspense } from "react";
 import { ActivityAdminControls } from "@/components/ActivityAdminControls";
 import { BackLink } from "@/components/BackLink";
 import { ActivityResultsBody } from "@/components/ActivityResultsBody";
-import { ActivityTypeBadge } from "@/components/ActivityTypeBadge";
 import { I18nProvider } from "@/components/I18nProvider";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { TextActivityControls } from "@/components/TextActivityControls";
@@ -110,14 +109,7 @@ async function ActivityResultsContent({
             />
           </div>
         ) : null}
-        <div className="relative">
-          {projector ? (
-            <div className="pointer-events-none absolute -top-2 right-0 z-10">
-              <ActivityTypeBadge type={loaded.type} size="lg" />
-            </div>
-          ) : null}
-          <ActivityResultsBody loaded={loaded} projector={projector} />
-        </div>
+        <ActivityResultsBody loaded={loaded} projector={projector} />
       </main>
     </I18nProvider>
   );

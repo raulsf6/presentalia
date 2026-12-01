@@ -1,17 +1,21 @@
 "use client";
 
-import { useRef, type RefObject } from "react";
+import Link from "next/link";
+import { useRef } from "react";
 
 import { useT } from "@/components/I18nProvider";
-import { IconButton } from "@/components/IconButton";
 import { Popup } from "@/components/Popup";
 import { SlidesManager } from "@/components/SlidesManager";
-import { PresentationIcon, RemoteIcon, UploadIcon } from "@/components/icons";
+import {
+  ExternalLinkIcon,
+  PresentationIcon,
+  RemoteIcon,
+  UploadIcon,
+} from "@/components/icons";
 
 /**
- * The Slides page's three jobs, collapsed into icon buttons with popups: the
- * upload form, the projector link, and the phone remote. Keeping them off the
- * page leaves the deck plan full width.
+ * Clear labeled actions for a talk's uploaded slides: open the projector view
+ * in one click, open the phone remote in one click, or manage/replace the PDF.
  */
 export function SlidesActions({
   talkId,
@@ -22,103 +26,45 @@ export function SlidesActions({
 }) {
   const t = useT();
   const upload = useRef<HTMLDialogElement>(null);
-  const present = useRef<HTMLDialogElement>(null);
-  const remote = useRef<HTMLDialogElement>(null);
   const hasSlides = uploadedLabel !== null;
 
-  function openFrom(dialog: RefObject<HTMLDialogElement | null>) {
-    present.current?.close();
-    remote.current?.close();
-    dialog.current?.showModal();
+  if (!hasSlides) {
+    return null;
   }
 
   return (
     <>
-      <div className="flex items-center gap-2">
-        <IconButton
-          label={t("slides.upload")}
+      <div className="flex flex-wrap items-center gap-2">
+        <a
+          href={`/talks/${talkId}/present`}
+          target="_blank"
+          rel="noreferrer"
+          className="btn btn-small"
+        >
+          <PresentationIcon className="size-4 shrink-0" />
+          {t("talk.present")}
+          <ExternalLinkIcon className="size-3.5 shrink-0" />
+        </a>
+        <Link
+          href={`/talks/${talkId}/remote`}
+          className="btn btn-ghost btn-small"
+        >
+          <RemoteIcon className="size-4 shrink-0" />
+          {t("slides.remote")}
+        </Link>
+        <button
+          type="button"
           onClick={() => upload.current?.showModal()}
+          className="btn btn-ghost btn-small"
         >
-          <UploadIcon className="size-5" />
-        </IconButton>
-        <IconButton
-          label={t("slides.present")}
-          onClick={() => present.current?.showModal()}
-        >
-          <PresentationIcon className="size-5" />
-        </IconButton>
-        <IconButton
-          label={t("slides.remote")}
-          onClick={() => remote.current?.showModal()}
-        >
-          <RemoteIcon className="size-5" />
-        </IconButton>
+          <UploadIcon className="size-4 shrink-0" />
+          {t("slides.replace")}
+        </button>
       </div>
 
       <Popup ref={upload} title={t("slides.slidesPdf")}>
         <SlidesManager talkId={talkId} uploadedLabel={uploadedLabel} />
       </Popup>
-
-      <Popup ref={present} title={t("slides.present")}>
-        {hasSlides ? (
-          <>
-            <p className="text-ink/75 text-sm font-semibold">
-              {t("slides.presentIntro")}
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <a
-                href={`/talks/${talkId}/present`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn"
-                onClick={() => present.current?.close()}
-              >
-                {t("slides.openPresent")}
-              </a>
-              <button
-                type="button"
-                onClick={() => openFrom(remote)}
-                className="btn btn-ghost"
-              >
-                {t("slides.openRemoteInstead")}
-              </button>
-            </div>
-          </>
-        ) : (
-          <UploadFirst onUpload={() => openFrom(upload)} />
-        )}
-      </Popup>
-
-      <Popup ref={remote} title={t("slides.remote")}>
-        {hasSlides ? (
-          <>
-            <p className="text-ink/75 text-sm font-semibold">
-              {t("slides.remoteIntro")}
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <a href={`/talks/${talkId}/remote`} className="btn">
-                {t("slides.openRemote")}
-              </a>
-            </div>
-          </>
-        ) : (
-          <UploadFirst onUpload={() => openFrom(upload)} />
-        )}
-      </Popup>
-    </>
-  );
-}
-
-function UploadFirst({ onUpload }: { onUpload: () => void }) {
-  const t = useT();
-  return (
-    <>
-      <p className="text-ink/75 text-sm font-semibold">
-        {t("slides.uploadFirst")}
-      </p>
-      <button type="button" onClick={onUpload} className="btn mt-4">
-        {t("slides.upload")}
-      </button>
     </>
   );
 }

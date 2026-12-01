@@ -33,6 +33,25 @@ export function ArrowLeftIcon(props: IconProps) {
   );
 }
 
+export function ArrowRightIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M4 12h16" />
+      <path d="m14.5 6.5 5.5 5.5-5.5 5.5" />
+    </SvgIcon>
+  );
+}
+
+export function ExternalLinkIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M14 4.5h5.5V10" />
+      <path d="M10.5 13.5 19.5 4.5" />
+      <path d="M18.5 14v3.5A2 2 0 0 1 16.5 19.5h-10A2 2 0 0 1 4.5 17.5v-10A2 2 0 0 1 6.5 5.5H10" />
+    </SvgIcon>
+  );
+}
+
 export function PresentationIcon(props: IconProps) {
   return (
     <SvgIcon {...props}>
@@ -192,6 +211,35 @@ export function PlusIcon(props: IconProps) {
     <SvgIcon {...props}>
       <path d="M12 5.5v13" />
       <path d="M5.5 12h13" />
+    </SvgIcon>
+  );
+}
+
+export function CopyIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </SvgIcon>
+  );
+}
+
+export function CheckIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </SvgIcon>
+  );
+}
+
+export function QrIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1" />
+      <rect x="14" y="3.5" width="6.5" height="6.5" rx="1" />
+      <rect x="3.5" y="14" width="6.5" height="6.5" rx="1" />
+      <path d="M14 14h2.5v2.5H14z" />
+      <path d="M18.5 14H20.5v6.5H14V18.5" />
     </SvgIcon>
   );
 }

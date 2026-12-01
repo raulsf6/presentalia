@@ -1,9 +1,11 @@
 import { notFound, redirect } from "next/navigation";
 
 import { ActivityAdminControls } from "@/components/ActivityAdminControls";
+import { ActivityTypeBadge } from "@/components/ActivityTypeBadge";
 import { BackLink } from "@/components/BackLink";
 import { I18nProvider } from "@/components/I18nProvider";
 import { TextAnswerForm } from "@/components/TextAnswerForm";
+import { UnassignActivityButton } from "@/components/UnassignActivityButton";
 import type { ActivityStatus } from "@/lib/activities/activities";
 import {
   hasTextAnswer,
@@ -55,13 +57,20 @@ export async function TextActivity({
     <I18nProvider locale={locale}>
       <main className="mx-auto w-full max-w-2xl px-6 py-12">
         <div className="mb-8 flex items-center justify-between gap-4">
-          {isAttendee(access) ? (
-            <BackLink
-              href={`/talks/${talkId}`}
-              label={t("remote.backToTalk")}
-            />
-          ) : null}
-          <div className="ml-auto">
+          <BackLink
+            href={
+              isAttendee(access)
+                ? `/talks/${talkId}`
+                : `/talks/${talkId}/activities`
+            }
+            label={
+              isAttendee(access)
+                ? t("remote.backToTalk")
+                : t("activities.backToActivities")
+            }
+          />
+          <div className="ml-auto flex items-center gap-2">
+            <ActivityTypeBadge type="text" size="md" />
             {status === "active" ? (
               <span className="chip chip-live">
                 <span className="pulse-dot" />
@@ -92,12 +101,19 @@ export async function TextActivity({
                 {t("activity.textNoIdentity")}
               </p>
             </div>
-            <ActivityAdminControls
-              talkId={talkId}
-              activityId={activityId}
-              kind="text"
-              status="ready"
-            />
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <ActivityAdminControls
+                talkId={talkId}
+                activityId={activityId}
+                kind="text"
+                status="ready"
+              />
+              <UnassignActivityButton
+                talkId={talkId}
+                activityId={activityId}
+                redirectTo={`/talks/${talkId}/activities`}
+              />
+            </div>
           </section>
         ) : status === "ready" ? (
           <p className="empty">{t("activity.notOpen.text")}</p>

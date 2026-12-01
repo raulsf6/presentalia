@@ -9,6 +9,13 @@ import { DeleteTalkButton } from "@/components/DeleteTalkButton";
 import { I18nProvider } from "@/components/I18nProvider";
 import { LiveActivityRefresh } from "@/components/LiveActivityRefresh";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import {
+  ArrowRightIcon,
+  ExternalLinkIcon,
+  PresentationIcon,
+  QrIcon,
+  RemoteIcon,
+} from "@/components/icons";
 import type { MessageKey } from "@/lib/i18n/dictionaries/en";
 import { getLocale } from "@/lib/i18n/server";
 import { createTranslator, formatDate } from "@/lib/i18n/translate";
@@ -75,13 +82,14 @@ async function TalkContent({
   const closedActivities = activityRows.filter(
     (activity) => activity.status === "closed",
   );
+  const hasStageControls = Boolean(talk.slidesUpdatedAt) || talk.isPublic;
 
   return (
     <I18nProvider locale={locale}>
       <main className="mx-auto w-full max-w-2xl px-6 py-12">
         <LiveActivityRefresh talkId={talkId} />
-        <div className="mb-2 flex items-start justify-between gap-4">
-          <div>
+        <div className="mb-6 flex flex-col gap-4">
+          <div className="min-w-0">
             <h1 className="font-display text-ink text-2xl">{talk.name}</h1>
             {talk.heldAt ? (
               <p className="text-muted mt-1 text-sm font-semibold">
@@ -97,28 +105,47 @@ async function TalkContent({
                 {t("talk.joinedAs", { name: access.guest.username })}
               </p>
             ) : null}
+            {talk.description ? (
+              <p className="text-ink/75 mt-2 text-sm font-semibold">
+                {talk.description}
+              </p>
+            ) : null}
           </div>
-          {manager ? (
-            <span className="flex shrink-0 items-center gap-2">
-              <CloneTalkButton talkId={talkId} />
+          {manager && hasStageControls ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {talk.slidesUpdatedAt ? (
+                <>
+                  <a
+                    href={`/talks/${talkId}/present`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-small"
+                  >
+                    <PresentationIcon className="size-4 shrink-0" />
+                    {t("talk.present")}
+                    <ExternalLinkIcon className="size-3.5 shrink-0" />
+                  </a>
+                  <Link
+                    href={`/talks/${talkId}/remote`}
+                    className="btn btn-ghost btn-small"
+                  >
+                    <RemoteIcon className="size-4 shrink-0" />
+                    {t("talk.remote")}
+                  </Link>
+                </>
+              ) : null}
               {talk.isPublic ? (
                 <Link
                   href={`/talks/${talkId}/join-qr`}
                   className="btn btn-ghost btn-small"
                 >
+                  <QrIcon className="size-4 shrink-0" />
                   {t("talk.joinQr")}
                 </Link>
               ) : null}
-            </span>
+            </div>
           ) : null}
         </div>
-        {talk.description ? (
-          <p className="text-ink/75 mb-8 text-sm font-semibold">
-            {talk.description}
-          </p>
-        ) : (
-          <div className="mb-8" />
-        )}
 
         <section className="mb-8 flex flex-col gap-3">
           <h2 className="section-label">{t("talk.liveNow")}</h2>
@@ -154,7 +181,7 @@ async function TalkContent({
                       })}
                 </span>
               </span>
-              <span className="text-green text-sm font-bold">
+              <span className="text-green inline-flex items-center gap-1 text-sm font-bold">
                 {rankingInProgress
                   ? t("talk.resultsPreparing")
                   : attendee
@@ -164,10 +191,21 @@ async function TalkContent({
                         ? t("talk.tapIdea")
                         : t("talk.tapVote")
                     : t("talk.tapOpen")}
+                <ArrowRightIcon className="size-4 shrink-0" />
               </span>
             </Link>
           ) : (
-            <p className="empty">{t("talk.noActive")}</p>
+            <div className="empty flex flex-col items-center gap-3">
+              <p>{t("talk.noActive")}</p>
+              {manager && readyActivities.length === 0 ? (
+                <Link
+                  href={`/talks/${talkId}/activities/new`}
+                  className="btn btn-small"
+                >
+                  {t("talk.addActivity")}
+                </Link>
+              ) : null}
+            </div>
           )}
         </section>
 
@@ -178,12 +216,24 @@ async function TalkContent({
               {readyActivities.map((activity) => (
                 <li key={activity.id}>
                   <div className="card flex flex-col gap-4 p-4">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <ActivityTypeBadge type={activity.type} />
-                      <span className="text-ink font-bold">
-                        {activity.question}
-                      </span>
-                    </span>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <Link
+                        href={`/talks/${talkId}/activities/${activity.id}`}
+                        className="flex min-w-0 flex-1 items-center gap-2 hover:underline"
+                      >
+                        <ActivityTypeBadge type={activity.type} />
+                        <span className="text-ink font-bold">
+                          {activity.question}
+                        </span>
+                      </Link>
+                      <Link
+                        href={`/talks/${talkId}/activities/${activity.id}`}
+                        className="text-muted hover:text-ink inline-flex shrink-0 items-center gap-1 text-xs font-bold"
+                      >
+                        {t("talk.inspect")}
+                        <ArrowRightIcon className="size-3.5 shrink-0" />
+                      </Link>
+                    </div>
                     <ActivityAdminControls
                       talkId={talkId}
                       activityId={activity.id}
@@ -225,7 +275,18 @@ async function TalkContent({
               </span>
             </a>
           ) : (
-            <p className="empty">{t("talk.noSlides")}</p>
+            <div className="empty flex flex-col items-center gap-3">
+              <p>{t("talk.noSlides")}</p>
+              {manager ? (
+                <Link
+                  href={`/talks/${talkId}/slides`}
+                  className="btn btn-ghost btn-small"
+                >
+                  {t("talk.uploadSlidesLink")}
+                  <ArrowRightIcon className="size-4 shrink-0" />
+                </Link>
+              ) : null}
+            </div>
           )}
         </section>
 
@@ -254,8 +315,9 @@ async function TalkContent({
                         {activity.question}
                       </span>
                     </span>
-                    <span className="text-muted shrink-0 text-sm font-bold">
+                    <span className="text-muted inline-flex shrink-0 items-center gap-1 text-sm font-bold">
                       {t("talk.results")}
+                      <ArrowRightIcon className="size-4 shrink-0" />
                     </span>
                   </Link>
                 </li>
@@ -266,10 +328,9 @@ async function TalkContent({
 
         {manager ? (
           <section className="border-ink/25 flex flex-col gap-3 border-t-[3px] border-dashed pt-8">
-            <h2 className="section-label section-label-danger">
-              {t("talk.dangerZone")}
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
+            <h2 className="section-label">{t("talk.management")}</h2>
+            <div className="flex flex-wrap items-start gap-2">
+              <CloneTalkButton talkId={talkId} />
               <DeleteTalkButton talkId={talkId} talkName={talk.name} />
             </div>
           </section>

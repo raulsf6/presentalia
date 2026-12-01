@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 import { useT } from "@/components/I18nProvider";
 import { UserMenu } from "@/components/UserMenu";
-import { PresentationIcon, UserCogIcon } from "@/components/icons";
+import { ChartIcon, PresentationIcon, UserCogIcon } from "@/components/icons";
 import type { AppRole } from "@/lib/auth/roles";
 
 /** Primary destinations and the account menu, with section highlighting. */
@@ -22,6 +22,8 @@ export function AppBarNav({
   const t = useT();
   const pathname = usePathname();
   const talksActive = pathname === "/talks" || pathname.startsWith("/talks/");
+  const activitiesActive =
+    pathname === "/activities" || pathname.startsWith("/activities/");
   const usersActive =
     pathname === "/admin/users" || pathname.startsWith("/admin/users/");
 
@@ -39,6 +41,17 @@ export function AppBarNav({
         <PresentationIcon className="size-4" />
         <span className="hidden sm:inline">{t("nav.talks")}</span>
       </Link>
+      {role !== "attendee" ? (
+        <Link
+          href="/activities"
+          aria-label={t("nav.activities")}
+          className="appbar-link"
+          aria-current={activitiesActive ? "page" : undefined}
+        >
+          <ChartIcon className="size-4" />
+          <span className="hidden sm:inline">{t("nav.activities")}</span>
+        </Link>
+      ) : null}
       {role === "admin" ? (
         <Link
           href="/admin/users"

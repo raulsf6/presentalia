@@ -24,7 +24,7 @@ export function DeleteTalkButton({
       <button
         type="button"
         onClick={() => setConfirming(true)}
-        className="btn btn-danger"
+        className="btn btn-danger btn-small"
       >
         {t("talk.deleteButton")}
       </button>

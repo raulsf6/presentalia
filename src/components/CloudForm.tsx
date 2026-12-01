@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 
 import { createLibraryCloudAction } from "@/actions/inventory";
@@ -52,15 +53,25 @@ export function CloudForm({ talkId }: { talkId?: string }) {
           {t(state.errorKey, state.errorParams)}
         </p>
       ) : null}
-      <button type="submit" disabled={pending} className="btn w-fit">
-        {pending ? (
-          <>
-            {t("form.creating")} <LoadingDots />
-          </>
-        ) : (
-          t("cloud.create")
-        )}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={pending} className="btn w-fit">
+          {pending ? (
+            <>
+              {t("form.creating")} <LoadingDots />
+            </>
+          ) : (
+            t("cloud.create")
+          )}
+        </button>
+        <Link
+          href={
+            talkId === undefined ? "/activities" : `/talks/${talkId}/activities`
+          }
+          className="btn btn-ghost w-fit"
+        >
+          {t("common.cancel")}
+        </Link>
+      </div>
     </form>
   );
 }

@@ -4,10 +4,10 @@ import { Suspense } from "react";
 
 import { I18nProvider } from "@/components/I18nProvider";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { UserIcon } from "@/components/icons";
+import { TalksList } from "@/components/TalksList";
 import { getSessionUser } from "@/lib/auth/auth";
 import { getLocale } from "@/lib/i18n/server";
-import { createTranslator, formatDate } from "@/lib/i18n/translate";
+import { createTranslator } from "@/lib/i18n/translate";
 import { loadTalkList } from "@/lib/talks/membership";
 
 export default function TalksPage() {
@@ -28,11 +28,24 @@ async function TalksContent() {
   const locale = await getLocale();
   const t = createTranslator(locale);
 
+  const talkCards = rows.map((talk) => ({
+    id: talk.id,
+    name: talk.name,
+    description: talk.description,
+    heldAt: talk.heldAt ? talk.heldAt.toISOString() : null,
+    isPublic: talk.isPublic,
+    slidesUpdatedAt: talk.slidesUpdatedAt
+      ? talk.slidesUpdatedAt.toISOString()
+      : null,
+    ownerEmail: talk.ownerEmail,
+    showOwner: user.role === "admin" && Boolean(talk.createdBy),
+  }));
+
   return (
     <I18nProvider locale={locale}>
       <main className="mx-auto w-full max-w-2xl px-6 py-12">
-        <div className="mb-8 flex items-start justify-between gap-4">
-          <div>
+        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
             <h1 className="font-display text-ink text-2xl">
               {user.role === "admin"
                 ? t("talks.title.all")
@@ -47,72 +60,29 @@ async function TalksContent() {
             </p>
           </div>
           {user.role !== "attendee" ? (
-            <span className="flex shrink-0 items-center gap-2">
-              <Link href="/activities" className="btn btn-ghost btn-small">
-                {t("talks.inventoryLink")}
-              </Link>
-              <Link href="/talks/new" className="btn btn-small">
-                {t("talks.new")}
-              </Link>
-            </span>
+            <Link href="/talks/new" className="btn btn-small w-fit shrink-0">
+              {t("talks.new")}
+            </Link>
           ) : null}
         </div>
 
-        {rows.length === 0 ? (
-          <p className="empty">
-            {user.role === "admin"
-              ? t("talks.empty.admin")
-              : user.role === "presenter"
-                ? t("talks.empty.presenter")
-                : t("talks.empty.attendee")}
-          </p>
+        {talkCards.length === 0 ? (
+          <div className="empty flex flex-col items-center gap-4">
+            <p>
+              {user.role === "admin"
+                ? t("talks.empty.admin")
+                : user.role === "presenter"
+                  ? t("talks.empty.presenter")
+                  : t("talks.empty.attendee")}
+            </p>
+            {user.role !== "attendee" ? (
+              <Link href="/talks/new" className="btn btn-small">
+                {t("talks.new")}
+              </Link>
+            ) : null}
+          </div>
         ) : (
-          <ul className="flex flex-col gap-3">
-            {rows.map((talk) => {
-              const ownerEmail = talk.ownerEmail;
-              return (
-                <li key={talk.id}>
-                  <Link
-                    href={`/talks/${talk.id}`}
-                    prefetch={true}
-                    className="card card-hover flex flex-col gap-1 p-4"
-                  >
-                    <span className="text-ink font-bold">{talk.name}</span>
-                    {talk.heldAt ? (
-                      <span className="text-muted text-xs font-bold">
-                        {formatDate(locale, talk.heldAt, {
-                          year: "numeric",
-                          month: "long",
-                          day: "numeric",
-                        })}
-                      </span>
-                    ) : null}
-                    {talk.description ? (
-                      <span className="text-ink/75 text-sm font-semibold">
-                        {talk.description}
-                      </span>
-                    ) : null}
-                    {user.role === "admin" && talk.createdBy ? (
-                      <span className="text-muted flex items-center gap-1.5 text-xs font-bold">
-                        <UserIcon className="size-3.5 shrink-0" />
-                        <span className="sr-only">{t("talks.owner")}</span>
-                        <span className="truncate font-mono">
-                          {ownerEmail ?? t("common.noEmail")}
-                        </span>
-                      </span>
-                    ) : null}
-                    <span className="mt-1 flex gap-2 text-xs">
-                      {talk.slidesUpdatedAt ? (
-                        <span className="chip chip-slide">
-                          {t("talks.slidesAvailable")}
-                        </span>
-                      ) : null}
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+          <TalksList talks={talkCards} />
         )}
       </main>
     </I18nProvider>

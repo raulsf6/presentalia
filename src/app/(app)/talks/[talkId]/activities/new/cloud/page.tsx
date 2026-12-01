@@ -39,14 +39,14 @@ async function NewCloudActivityContent({
   return (
     <I18nProvider locale={locale}>
       <main className="mx-auto w-full max-w-lg px-6 py-12">
-        <div className="mb-8 flex items-center justify-between gap-4">
-          <h1 className="font-display text-ink text-2xl">
-            {t("activities.newCloud")}
-          </h1>
+        <div className="mb-8 flex items-center gap-3">
           <BackLink
             href={`/talks/${talkId}/activities/new`}
             label={t("activities.back")}
           />
+          <h1 className="font-display text-ink text-2xl">
+            {t("activities.newCloud")}
+          </h1>
         </div>
         <div className="card p-6">
           <CloudForm talkId={talkId} />

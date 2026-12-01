@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 
 import { createTalkAction, type ActionResult } from "@/actions/talks";
@@ -75,15 +76,20 @@ export function CreateTalkForm() {
           {t(state.errorKey, state.errorParams)}
         </p>
       ) : null}
-      <button type="submit" disabled={pending} className="btn w-fit">
-        {pending ? (
-          <>
-            {t("createTalk.creating")} <LoadingDots />
-          </>
-        ) : (
-          t("createTalk.create")
-        )}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={pending} className="btn w-fit">
+          {pending ? (
+            <>
+              {t("createTalk.creating")} <LoadingDots />
+            </>
+          ) : (
+            t("createTalk.create")
+          )}
+        </button>
+        <Link href="/talks" className="btn btn-ghost w-fit">
+          {t("common.cancel")}
+        </Link>
+      </div>
     </form>
   );
 }

@@ -32,11 +32,11 @@ async function NewInventoryPollContent() {
   return (
     <I18nProvider locale={locale}>
       <main className="mx-auto w-full max-w-lg px-6 py-12">
-        <div className="mb-8 flex items-center justify-between gap-4">
+        <div className="mb-8 flex items-center gap-3">
+          <BackLink href="/activities/new" label={t("activities.back")} />
           <h1 className="font-display text-ink text-2xl">
             {t("activities.newPoll")}
           </h1>
-          <BackLink href="/activities/new" label={t("activities.back")} />
         </div>
         <div className="card p-6">
           <PollForm />

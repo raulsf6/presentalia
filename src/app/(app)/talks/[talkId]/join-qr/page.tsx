@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { AnonymousJoinToggle } from "@/components/AnonymousJoinToggle";
 import { BackLink } from "@/components/BackLink";
+import { CopyLinkButton } from "@/components/CopyLinkButton";
 import { HideInProjector } from "@/components/HideInProjector";
 import { I18nProvider } from "@/components/I18nProvider";
 import { LiveActivityRefresh } from "@/components/LiveActivityRefresh";
@@ -101,13 +102,16 @@ async function JoinQrContent({
               // The SVG is generated locally from the join URL.
               dangerouslySetInnerHTML={{ __html: qrSvg }}
             />
-            <code
-              className={`text-ink/75 mt-4 max-w-full overflow-x-auto text-center font-semibold ${
-                projector ? "text-lg" : "text-xs"
-              }`}
-            >
-              {joinUrl}
-            </code>
+            <div className="mt-4 flex max-w-full flex-wrap items-center justify-center gap-2">
+              <code
+                className={`text-ink/75 max-w-full overflow-x-auto text-center font-semibold ${
+                  projector ? "text-lg" : "text-xs"
+                }`}
+              >
+                {joinUrl}
+              </code>
+              {!projector ? <CopyLinkButton value={joinUrl} /> : null}
+            </div>
           </>
         ) : (
           <div className="card mt-8 flex w-full max-w-xl flex-col items-center gap-2 p-8 text-center">

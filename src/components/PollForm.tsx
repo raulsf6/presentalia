@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import { createLibraryPollAction } from "@/actions/inventory";
@@ -22,6 +23,8 @@ export function PollForm({ talkId }: { talkId?: string }) {
       ? createLibraryPollAction
       : createPollAction.bind(null, talkId);
   const [state, formAction, pending] = useActionState(action, initial);
+  const cancelHref =
+    talkId === undefined ? "/activities" : `/talks/${talkId}/activities`;
 
   return (
     <form action={formAction} className="flex flex-col gap-5">
@@ -49,6 +52,9 @@ export function PollForm({ talkId }: { talkId?: string }) {
         </legend>
         {options.map((_, index) => (
           <div key={index} className="flex items-center gap-2">
+            <span className="text-muted w-5 shrink-0 text-right font-mono text-xs font-bold">
+              {index + 1}.
+            </span>
             <input
               name="options"
               type="text"
@@ -86,7 +92,7 @@ export function PollForm({ talkId }: { talkId?: string }) {
           <button
             type="button"
             onClick={() => setOptions((current) => [...current, ""])}
-            className="linky mt-1 w-fit"
+            className="btn btn-ghost btn-small mt-1 w-fit"
           >
             {t("poll.addOption")}
           </button>
@@ -114,15 +120,20 @@ export function PollForm({ talkId }: { talkId?: string }) {
           {t(state.errorKey, state.errorParams)}
         </p>
       ) : null}
-      <button type="submit" disabled={pending} className="btn w-fit">
-        {pending ? (
-          <>
-            {t("form.creating")} <LoadingDots />
-          </>
-        ) : (
-          t("poll.create")
-        )}
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={pending} className="btn w-fit">
+          {pending ? (
+            <>
+              {t("form.creating")} <LoadingDots />
+            </>
+          ) : (
+            t("poll.create")
+          )}
+        </button>
+        <Link href={cancelHref} className="btn btn-ghost w-fit">
+          {t("common.cancel")}
+        </Link>
+      </div>
     </form>
   );
 }

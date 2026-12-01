@@ -11,6 +11,7 @@ import { ActivityTypeBadge } from "@/components/ActivityTypeBadge";
 import { BackLink } from "@/components/BackLink";
 import { useT, useLocale } from "@/components/I18nProvider";
 import { LoadingDots } from "@/components/LoadingDots";
+import { ArrowLeftIcon, ArrowRightIcon } from "@/components/icons";
 import type { MessageKey } from "@/lib/i18n/dictionaries/en";
 import type { ActionFailure } from "@/lib/i18n/errors";
 import type {
@@ -152,9 +153,7 @@ export function RemoteDeck({
           aria-label={t("remote.previousSlide")}
           className="border-ink shadow-hard-md enabled:hover:shadow-hard-lg flex min-h-24 flex-1 touch-manipulation flex-col items-center justify-center gap-2 rounded-[16px] border-[3px] bg-white text-base font-bold tracking-[0.08em] uppercase transition duration-150 ease-out enabled:active:scale-[0.985] enabled:active:shadow-[1px_1px_0_var(--color-ink)] disabled:opacity-40 disabled:shadow-none"
         >
-          <span aria-hidden className="text-4xl leading-none">
-            ←
-          </span>
+          <ArrowLeftIcon className="size-10" />
           {t("remote.back")}
         </button>
         <button
@@ -164,9 +163,7 @@ export function RemoteDeck({
           aria-label={t("remote.nextSlide")}
           className="border-ink bg-coral shadow-hard-md enabled:hover:shadow-hard-lg flex min-h-24 flex-1 touch-manipulation flex-col items-center justify-center gap-2 rounded-[16px] border-[3px] text-base font-bold tracking-[0.08em] uppercase transition duration-150 ease-out enabled:active:scale-[0.985] enabled:active:shadow-[1px_1px_0_var(--color-ink)] disabled:opacity-40 disabled:shadow-none"
         >
-          <span aria-hidden className="text-4xl leading-none">
-            →
-          </span>
+          <ArrowRightIcon className="size-10" />
           {t("remote.forward")}
         </button>
       </div>

@@ -2,9 +2,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { BackLink } from "@/components/BackLink";
 import { I18nProvider } from "@/components/I18nProvider";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { ChartIcon, CloudIcon, QuizIcon, TextIcon } from "@/components/icons";
+import {
+  ArrowRightIcon,
+  ChartIcon,
+  CloudIcon,
+  QuizIcon,
+  TextIcon,
+} from "@/components/icons";
 import type { MessageKey } from "@/lib/i18n/dictionaries/en";
 import { getLocale } from "@/lib/i18n/server";
 import { createTranslator } from "@/lib/i18n/translate";
@@ -77,13 +84,19 @@ async function NewActivityContent({
   return (
     <I18nProvider locale={locale}>
       <main className="mx-auto w-full max-w-2xl px-6 py-12">
-        <div className="mb-8">
-          <h1 className="font-display text-ink text-2xl">
-            {t("activities.new")}
-          </h1>
-          <p className="text-muted mt-1 text-sm font-semibold">
-            {t("activities.chooseSubtitle", { name: access.talk.name })}
-          </p>
+        <div className="mb-8 flex items-start gap-3">
+          <BackLink
+            href={`/talks/${talkId}/activities`}
+            label={t("activities.backToActivities")}
+          />
+          <div className="min-w-0">
+            <h1 className="font-display text-ink text-2xl">
+              {t("activities.new")}
+            </h1>
+            <p className="text-muted mt-1 text-sm font-semibold">
+              {t("activities.chooseSubtitle", { name: access.talk.name })}
+            </p>
+          </div>
         </div>
         <section className="flex flex-col gap-3">
           <h2 className="section-label">{t("activities.types")}</h2>
@@ -104,8 +117,9 @@ async function NewActivityContent({
                   {t(detail)}
                 </span>
               </span>
-              <span className="text-muted ml-auto shrink-0 text-sm font-bold">
+              <span className="text-muted ml-auto inline-flex shrink-0 items-center gap-1 text-sm font-bold">
                 {t("activities.create")}
+                <ArrowRightIcon className="size-4 shrink-0" />
               </span>
             </Link>
           ))}

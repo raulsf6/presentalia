@@ -5,6 +5,7 @@ import { DeckPlanEditor } from "@/components/DeckPlanEditor";
 import { I18nProvider } from "@/components/I18nProvider";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { SlidesActions } from "@/components/SlidesActions";
+import { SlidesManager } from "@/components/SlidesManager";
 import { loadDeckPlan } from "@/lib/deck/deck-plan";
 import { getLocale } from "@/lib/i18n/server";
 import { createTranslator, formatDate } from "@/lib/i18n/translate";
@@ -49,7 +50,7 @@ async function SlidesContent({
   return (
     <I18nProvider locale={locale}>
       <main className="mx-auto w-full max-w-6xl px-6 py-12">
-        <div className="mx-auto mb-8 flex max-w-2xl flex-wrap items-start justify-between gap-4">
+        <div className="mx-auto mb-8 flex max-w-2xl flex-col gap-4">
           <div>
             <h1 className="font-display text-ink text-2xl">
               {t("slides.title")}
@@ -83,9 +84,7 @@ async function SlidesContent({
           </div>
         ) : (
           <div className="card mx-auto max-w-2xl p-6">
-            <p className="text-muted text-sm font-semibold">
-              {t("slides.uploadHint")}
-            </p>
+            <SlidesManager talkId={talkId} uploadedLabel={null} />
           </div>
         )}
       </main>
