@@ -6,9 +6,13 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],
-    // PGlite boots a Postgres-WASM instance per test; give loaded machines
-    // and CI runners headroom beyond the 5s default. The setup hook can be
-    // just as expensive as the test itself.
+    // One ~750MB Postgres-WASM instance per worker; the default per-core
+    // pool swaps on dev machines.
+    pool: "forks",
+    maxWorkers: 4,
+    // The setup hook (PGlite boot/reset) can be as expensive as the test
+    // itself; give loaded machines and CI runners headroom beyond the 5s
+    // default.
     testTimeout: 30_000,
     hookTimeout: 30_000,
   },

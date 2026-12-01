@@ -10,8 +10,7 @@ const MIGRATIONS_DIR = fileURLToPath(
   new URL("../../supabase/migrations", import.meta.url),
 );
 
-/** Minimal stand-ins for the Supabase auth/storage schemas and API roles. */
-export const FAKE_SUPABASE_SETUP = `
+const FAKE_SUPABASE_TABLES = `
 create schema if not exists auth;
 create table auth.users (
   id uuid primary key,
@@ -27,30 +26,81 @@ create table storage.buckets (
   file_size_limit bigint,
   allowed_mime_types text[]
 );
+`;
 
+// Roles are instance-level: created once per PGlite, never replayed on
+// reset (a second `create role` would fail).
+const FAKE_SUPABASE_ROLES = `
 create role anon nologin;
 create role authenticated nologin;
 `;
 
+/** Minimal stand-ins for the Supabase auth/storage schemas and API roles. */
+export const FAKE_SUPABASE_SETUP = `${FAKE_SUPABASE_TABLES}
+${FAKE_SUPABASE_ROLES}`;
+
 export type Db = PGlite;
 
-export async function createDb({
-  migrationsDir = MIGRATIONS_DIR,
-}: { migrationsDir?: string } = {}): Promise<Db> {
-  // Numeric-aware sort applies zero-padded prefixes (0002 before 0010) and
-  // timestamp prefixes in application order.
+/** Numeric-aware sort applies zero-padded prefixes (0002 before 0010) and
+ *  timestamp prefixes in application order. */
+async function readMigrations(migrationsDir: string): Promise<string[]> {
   const files = (await readdir(migrationsDir))
     .filter((name) => name.endsWith(".sql"))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   if (files.length === 0) {
     throw new Error(`No migrations found in ${migrationsDir}`);
   }
+  return Promise.all(
+    files.map((file) => readFile(join(migrationsDir, file), "utf-8")),
+  );
+}
+
+async function applyMigrations(db: Db, migrations: string[]): Promise<void> {
+  for (const sql of migrations) {
+    await db.exec(sql);
+  }
+}
+
+async function bootFreshDb(migrationsDir: string): Promise<Db> {
   const db = new PGlite();
   await db.exec(FAKE_SUPABASE_SETUP);
-  for (const file of files) {
-    await db.exec(await readFile(join(migrationsDir, file), "utf-8"));
-  }
+  await applyMigrations(db, await readMigrations(migrationsDir));
   return db;
+}
+
+// One PGlite per worker process; createDb() resets it to a freshly-migrated
+// empty database instead of paying a full WASM boot per call.
+let shared: { db: Db; migrations: string[] } | null = null;
+
+async function resetSharedDb(db: Db, migrations: string[]): Promise<void> {
+  // A failed test can die inside an open transaction; no-op otherwise.
+  await db.exec("rollback");
+  await db.exec(`
+    drop schema if exists public cascade;
+    create schema public;
+    drop schema if exists auth cascade;
+    drop schema if exists storage cascade;
+  `);
+  await db.exec(FAKE_SUPABASE_TABLES);
+  await applyMigrations(db, migrations);
+}
+
+export async function createDb({
+  migrationsDir = MIGRATIONS_DIR,
+}: { migrationsDir?: string } = {}): Promise<Db> {
+  if (migrationsDir !== MIGRATIONS_DIR) {
+    return bootFreshDb(migrationsDir);
+  }
+  if (!shared) {
+    const db = new PGlite();
+    await db.exec(FAKE_SUPABASE_SETUP);
+    const migrations = await readMigrations(migrationsDir);
+    await applyMigrations(db, migrations);
+    shared = { db, migrations };
+  } else {
+    await resetSharedDb(shared.db, shared.migrations);
+  }
+  return shared.db;
 }
 
 /** Runs SQL as the database owner, primarily for seeding and app queries. */
