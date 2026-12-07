@@ -12,14 +12,18 @@ import { BackLink } from "@/components/BackLink";
 import { useT, useLocale } from "@/components/I18nProvider";
 import { LoadingDots } from "@/components/LoadingDots";
 import { ArrowLeftIcon, ArrowRightIcon } from "@/components/icons";
-import type { MessageKey } from "@/lib/i18n/dictionaries/en";
-import type { ActionFailure } from "@/lib/i18n/errors";
+import type { PDFDocumentProxy } from "@/lib/deck/pdf";
 import type {
+  NextStep,
   SlideDirection,
   SlideLiveActivity,
   SlideState,
 } from "@/lib/deck/slide-state";
+import type { MessageKey } from "@/lib/i18n/dictionaries/en";
+import type { ActionFailure } from "@/lib/i18n/errors";
 import { requestSlideMove } from "./slide-api";
+import { SlideCanvas } from "./slide-canvas";
+import { usePdfDocument } from "./use-pdf-document";
 import { useSlideState } from "./use-slide-state";
 import { useWakeLock } from "./use-wake-lock";
 
@@ -48,9 +52,10 @@ function closeLabel(type: SlideLiveActivity["type"]): MessageKey {
 }
 
 /**
- * The phone clicker. Two halves, one job each, and a strip for the activity the
- * deck is sitting on. It polls slowly so it knows which step the room is on and
- * what can be launched or closed from here.
+ * The phone clicker. Two halves, one job each, a peek at the step the forward
+ * button will land on, and a strip for the activity the deck is sitting on. It
+ * polls slowly so it knows which step the room is on and what can be launched
+ * or closed from here.
  */
 export function RemoteDeck({
   talkId,
@@ -72,6 +77,7 @@ export function RemoteDeck({
     intervalMs: POLL_MS,
     enabled: hasSlides,
   });
+  const { pdf, error: pdfError } = usePdfDocument(talkId, slidesUpdatedAt);
   const [pending, startTransition] = useTransition();
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -167,6 +173,15 @@ export function RemoteDeck({
           {t("remote.forward")}
         </button>
       </div>
+
+      {hasSlides ? (
+        <NextUpCard
+          next={state.next}
+          count={state.count}
+          pdf={pdf}
+          pdfError={pdfError}
+        />
+      ) : null}
 
       {state.activity ? (
         <ActivityStrip
@@ -343,6 +358,100 @@ function ElsewhereStrip({
           {error}
         </p>
       ) : null}
+    </section>
+  );
+}
+
+function NextUpHeader() {
+  const t = useT();
+  return (
+    <p className="text-ink flex items-center gap-2 text-xs font-bold tracking-[0.14em] uppercase">
+      <span className="border-ink bg-coral block size-2.5 border-2" />
+      {t("remote.nextUp")}
+      <ArrowRightIcon className="text-coral size-4" />
+    </p>
+  );
+}
+
+/**
+ * The step the forward button will land on: the actual page, the activity with
+ * its question, or the quiet end of the deck. Information only — it is never a
+ * button, and it never disagrees with what a tap does.
+ */
+function NextUpCard({
+  next,
+  count,
+  pdf,
+  pdfError,
+}: {
+  next: NextStep;
+  count: number | null;
+  pdf: PDFDocumentProxy | null;
+  pdfError: boolean;
+}) {
+  const t = useT();
+
+  if (next === null) {
+    return (
+      <section className="border-ink/40 mx-4 mb-1 rounded-[12px] border-[3px] border-dashed bg-white/60 px-4 py-3 text-center">
+        <p className="font-display text-ink text-lg">{t("remote.lastSlide")}</p>
+        <p className="text-muted text-sm font-semibold">
+          {t("remote.nothingAfter")}
+        </p>
+      </section>
+    );
+  }
+
+  if (next.kind === "activity") {
+    return (
+      <section className="border-ink mx-4 mb-1 flex flex-col gap-2 rounded-[12px] border-[3px] bg-white p-3">
+        <NextUpHeader />
+        <div className="flex items-start gap-2.5">
+          <ActivityTypeBadge type={next.type} />
+          <div className="min-w-0">
+            <p
+              aria-live="polite"
+              className="text-ink line-clamp-2 text-base leading-snug font-bold"
+            >
+              {next.question}
+            </p>
+            {next.optionCount !== null ? (
+              <p className="text-muted text-xs font-bold">
+                {t("remote.nextUpOptions", { count: next.optionCount })}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const title =
+    count === null
+      ? t("remote.nextUpSlideUncounted", { slide: next.slide })
+      : t("remote.nextUpSlide", { slide: next.slide, count });
+
+  return (
+    <section className="border-ink mx-4 mb-1 flex flex-col gap-2 rounded-[12px] border-[3px] bg-white p-3">
+      <NextUpHeader />
+      <p
+        aria-live="polite"
+        className="font-display text-ink text-xl leading-tight"
+      >
+        {title}
+      </p>
+      {pdf !== null && next.slide <= pdf.numPages ? (
+        <div aria-hidden="true">
+          <SlideCanvas
+            pdf={pdf}
+            page={next.slide}
+            mode="width"
+            className="border-ink rounded-[5px] border-[2.5px]"
+          />
+        </div>
+      ) : pdfError ? null : (
+        <div className="border-ink/25 bg-cream2 aspect-video rounded-[5px] border-[2.5px] border-dashed" />
+      )}
     </section>
   );
 }

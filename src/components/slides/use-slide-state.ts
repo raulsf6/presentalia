@@ -57,6 +57,7 @@ export function useSlideState({
       revision: next.revision,
       activity: next.activity,
       live: next.live,
+      next: next.next,
     }));
   }, []);
 

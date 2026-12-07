@@ -621,6 +621,12 @@ export const en = {
   "remote.close.quiz": "Close quiz",
   "remote.close.text": "Rank & close",
   "remote.close.cloud": "Close idea cloud",
+  "remote.nextUp": "Up next",
+  "remote.nextUpSlide": "Slide {slide} of {count}",
+  "remote.nextUpSlideUncounted": "Slide {slide}",
+  "remote.nextUpOptions": "{count} options",
+  "remote.lastSlide": "Last slide",
+  "remote.nothingAfter": "Nothing after this",
   "activityStep.stillLoading":
     "The activity is still loading. It will retry on its own.",
   "activityStep.loading": "Loading the activity…",

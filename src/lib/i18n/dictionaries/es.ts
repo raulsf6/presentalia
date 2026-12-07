@@ -634,6 +634,12 @@ export const es: Record<MessageKey, string> = {
   "remote.close.quiz": "Cerrar el cuestionario",
   "remote.close.text": "Clasificar y cerrar",
   "remote.close.cloud": "Cerrar la nube de ideas",
+  "remote.nextUp": "A continuación",
+  "remote.nextUpSlide": "Diapositiva {slide} de {count}",
+  "remote.nextUpSlideUncounted": "Diapositiva {slide}",
+  "remote.nextUpOptions": "{count} opciones",
+  "remote.lastSlide": "Última diapositiva",
+  "remote.nothingAfter": "No hay nada después",
   "activityStep.stillLoading":
     "La actividad todavía se está cargando. Se reintentará sola.",
   "activityStep.loading": "Cargando la actividad…",

@@ -18,6 +18,7 @@ import {
   makeUser,
   placeActivity,
   seedPoll,
+  seedQuiz,
   seedTalk,
   seedTextActivity,
   type Db as TestDb,
@@ -65,6 +66,7 @@ describe("slide position", () => {
       slidesUpdatedAt: null,
       activity: null,
       live: null,
+      next: { kind: "slide", slide: 2 },
     });
   });
 
@@ -76,6 +78,7 @@ describe("slide position", () => {
       revision: 1,
       activity: null,
       live: null,
+      next: { kind: "slide", slide: 3 },
     });
     expect(await moveSlide(talkId, "next", db)).toEqual({
       slide: 3,
@@ -83,6 +86,7 @@ describe("slide position", () => {
       revision: 2,
       activity: null,
       live: null,
+      next: { kind: "slide", slide: 4 },
     });
   });
 
@@ -94,6 +98,7 @@ describe("slide position", () => {
       revision: 1,
       activity: null,
       live: null,
+      next: { kind: "slide", slide: 2 },
     });
   });
 
@@ -126,6 +131,7 @@ describe("reportSlideCount", () => {
       revision: 3,
       activity: null,
       live: null,
+      next: null,
     });
 
     const state = await readSlideState(talkId, db);
@@ -182,6 +188,29 @@ describe("slideStateFromTalk", () => {
     expect(state.slide).toBe(5);
     expect(state.count).toBe(5);
     expect(state.revision).toBe(4);
+    expect(state.next).toBeNull();
+  });
+
+  test("an uncounted deck always has a next page", () => {
+    const talk: TalkRow = {
+      id: "00000000-0000-0000-0000-000000000002",
+      name: "Slides talk",
+      description: null,
+      heldAt: null,
+      slidesUpdatedAt: null,
+      currentSlide: 3,
+      currentActivityId: null,
+      slideCount: null,
+      slideRevision: 0,
+      createdBy: null,
+      isPublic: false,
+      anonymousJoinOpen: true,
+      createdAt: new Date(),
+    };
+
+    const state = slideStateFromTalk(talk);
+
+    expect(state.next).toEqual({ kind: "slide", slide: 4 });
   });
 });
 
@@ -223,6 +252,7 @@ describe("stepping through activities", () => {
       revision: 5,
       activity: null,
       live: null,
+      next: { kind: "slide", slide: 5 },
     });
   });
 
@@ -286,6 +316,87 @@ describe("stepping through activities", () => {
 
     expect(end).toMatchObject({ slide: 2, activity: null });
     expect((await moveSlide(talkId, "next", db))?.activity).toBeNull();
+  });
+});
+
+describe("next step preview", () => {
+  test("names the activity waiting in the first gap", async () => {
+    const talkId = await newTalk();
+    const { pollId } = await seedPoll(pglite, talkId, {
+      options: ["LangGraph", "CrewAI", "LlamaIndex"],
+    });
+    await placeActivity(pglite, pollId, 1);
+
+    const state = await readSlideState(talkId, db);
+    expect(state?.next).toEqual({
+      kind: "activity",
+      id: pollId,
+      type: "poll",
+      question: "Which framework wins?",
+      optionCount: 3,
+    });
+  });
+
+  test("counts a quiz's options and walks a stacked gap", async () => {
+    const talkId = await newTalk();
+    const quiz = await seedQuiz(pglite, talkId, { options: ["A", "B"] });
+    const second = await seedTextActivity(pglite, talkId);
+    await placeActivity(pglite, quiz.quizId, 2, 0);
+    await placeActivity(pglite, second, 2, 1);
+    await reportSlideCount(talkId, 4, db);
+
+    expect((await readSlideState(talkId, db))?.next).toEqual({
+      kind: "slide",
+      slide: 2,
+    });
+
+    await moveSlide(talkId, "next", db);
+    const beforeQuiz = await readSlideState(talkId, db);
+    expect(beforeQuiz?.next).toEqual({
+      kind: "activity",
+      id: quiz.quizId,
+      type: "quiz",
+      question: "Which framework is correct?",
+      optionCount: 2,
+    });
+
+    const onQuiz = await moveSlide(talkId, "next", db);
+    expect(onQuiz?.activity?.id).toBe(quiz.quizId);
+    expect(onQuiz?.next).toEqual({
+      kind: "activity",
+      id: second,
+      type: "text",
+      question: "What is the best next step?",
+      optionCount: null,
+    });
+
+    const onText = await moveSlide(talkId, "next", db);
+    expect(onText?.activity?.id).toBe(second);
+    expect(onText?.next).toEqual({ kind: "slide", slide: 3 });
+  });
+
+  test("runs out at the reported count", async () => {
+    const talkId = await newTalk();
+    await reportSlideCount(talkId, 2, db);
+
+    await moveSlide(talkId, "next", db);
+    const end = await moveSlide(talkId, "next", db);
+
+    expect(end?.slide).toBe(2);
+    expect(end?.next).toBeNull();
+  });
+
+  test("a gap after the last page is not previewed", async () => {
+    const talkId = await newTalk();
+    const { pollId } = await seedPoll(pglite, talkId);
+    await placeActivity(pglite, pollId, 2);
+    await reportSlideCount(talkId, 2, db);
+
+    await moveSlide(talkId, "next", db); // page 2, the last one
+
+    const state = await readSlideState(talkId, db);
+    expect(state?.activity).toBeNull();
+    expect(state?.next).toBeNull();
   });
 });
 

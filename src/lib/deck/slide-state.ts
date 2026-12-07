@@ -4,7 +4,9 @@ import { getDb, type Db, type DbTx } from "@/db";
 import {
   activities,
   cloudActivities,
+  pollOptions,
   polls,
+  quizOptions,
   quizzes,
   talkActivities,
   talks,
@@ -31,6 +33,18 @@ export type SlideLiveActivity = {
   question: string;
 };
 
+/** What the forward button will land on, so the remote can show it first. */
+export type NextStep =
+  | {
+      kind: "activity";
+      id: string;
+      type: ActivityType;
+      question: string;
+      optionCount: number | null;
+    }
+  | { kind: "slide"; slide: number }
+  | null;
+
 /** The position as clients see it: page, total, step, and a revision. */
 export type SlidePosition = {
   slide: number;
@@ -38,6 +52,7 @@ export type SlidePosition = {
   revision: number;
   activity: SlideActivity | null;
   live: SlideLiveActivity | null;
+  next: NextStep;
 };
 
 /** Everything the present screen polls for. */
@@ -155,20 +170,34 @@ export async function readSlideState(
     return null;
   }
 
-  const [activity, live] = await Promise.all([
+  const slide = clampSlide(row.slide, row.count);
+  const [activity, live, next] = await Promise.all([
     row.currentActivityId
       ? readActivity(db, talkId, row.currentActivityId)
       : Promise.resolve(null),
     readLiveActivity(db, talkId, row.currentActivityId),
+    readPlacements(db, talkId).then((placements) =>
+      readNextStep(
+        db,
+        talkId,
+        {
+          slide,
+          count: row.count,
+          activityId: row.currentActivityId,
+        },
+        placements,
+      ),
+    ),
   ]);
 
   return {
-    slide: clampSlide(row.slide, row.count),
+    slide,
     count: row.count,
     revision: row.revision,
     slidesUpdatedAt: row.slidesUpdatedAt?.toISOString() ?? null,
     activity,
     live,
+    next,
   };
 }
 
@@ -259,6 +288,120 @@ function previousStep(
   return { slide: page, activityId: null };
 }
 
+/** Every placement in the deck, ordered so the gaps and their steps keep order. */
+async function readPlacements(
+  db: Db | DbTx,
+  talkId: string,
+): Promise<Placement[]> {
+  const rows = await db
+    .select({
+      activityId: talkActivities.activityId,
+      afterSlide: talkActivities.afterSlide,
+      position: talkActivities.position,
+    })
+    .from(talkActivities)
+    .where(
+      and(
+        eq(talkActivities.talkId, talkId),
+        isNotNull(talkActivities.afterSlide),
+      ),
+    )
+    .orderBy(talkActivities.afterSlide, talkActivities.position);
+
+  return rows.flatMap((row) =>
+    row.afterSlide !== null && row.position !== null
+      ? [
+          {
+            activityId: row.activityId,
+            afterSlide: row.afterSlide,
+            position: row.position,
+          },
+        ]
+      : [],
+  );
+}
+
+/** Options to pick from, for polls and quizzes; null for walls and clouds. */
+const activityOptionCount = sql<number | null>`case
+  when ${activities.type} = 'poll' then (
+    select count(*)::int from ${pollOptions} where ${pollOptions.pollId} = ${polls.activityId}
+  )
+  when ${activities.type} = 'quiz' then (
+    select count(*)::int from ${quizOptions} where ${quizOptions.quizId} = ${quizzes.activityId}
+  )
+  else null
+end`;
+
+/** The activity the forward button will land on, with a hint of its size. */
+async function readNextActivity(
+  db: Db | DbTx,
+  talkId: string,
+  activityId: string,
+): Promise<Extract<NextStep, { kind: "activity" }> | null> {
+  const [row] = await db
+    .select({
+      id: activities.id,
+      type: activities.type,
+      question: activityQuestion,
+      optionCount: activityOptionCount,
+    })
+    .from(talkActivities)
+    .innerJoin(activities, eq(activities.id, talkActivities.activityId))
+    .leftJoin(polls, eq(polls.activityId, activities.id))
+    .leftJoin(quizzes, eq(quizzes.activityId, activities.id))
+    .leftJoin(textActivities, eq(textActivities.activityId, activities.id))
+    .leftJoin(cloudActivities, eq(cloudActivities.activityId, activities.id))
+    .where(
+      and(
+        eq(talkActivities.talkId, talkId),
+        eq(talkActivities.activityId, activityId),
+      ),
+    )
+    .limit(1);
+  if (!row) {
+    return null;
+  }
+  return {
+    kind: "activity",
+    id: row.id,
+    type: row.type as ActivityType,
+    question: row.question,
+    optionCount: row.optionCount,
+  };
+}
+
+/**
+ * The step after the current one, from the same logic the forward button runs
+ * so the preview can never disagree with a tap. Null when the deck is over.
+ */
+async function readNextStep(
+  db: Db | DbTx,
+  talkId: string,
+  current: { slide: number; count: number | null; activityId: string | null },
+  placements: Placement[],
+): Promise<NextStep> {
+  const target = nextStep(
+    {
+      slide: current.slide,
+      count: current.count,
+      activityId: current.activityId,
+    },
+    placements,
+  );
+
+  if (target.activityId !== null) {
+    const activity = await readNextActivity(db, talkId, target.activityId);
+    if (activity !== null) {
+      return activity;
+    }
+  }
+
+  if (target.slide > current.slide) {
+    return { kind: "slide", slide: target.slide };
+  }
+  return null;
+}
+
 /**
  * Moves one step in a single transaction, so two taps racing each other still
  * advance twice. The talk row lock serialises taps from the laptop and the
@@ -284,32 +427,7 @@ export async function moveSlide(
       return null;
     }
 
-    const placementRows = await tx
-      .select({
-        activityId: talkActivities.activityId,
-        afterSlide: talkActivities.afterSlide,
-        position: talkActivities.position,
-      })
-      .from(talkActivities)
-      .where(
-        and(
-          eq(talkActivities.talkId, talkId),
-          isNotNull(talkActivities.afterSlide),
-        ),
-      )
-      .orderBy(talkActivities.afterSlide, talkActivities.position);
-
-    const placements: Placement[] = placementRows.flatMap((row) =>
-      row.afterSlide !== null && row.position !== null
-        ? [
-            {
-              activityId: row.activityId,
-              afterSlide: row.afterSlide,
-              position: row.position,
-            },
-          ]
-        : [],
-    );
+    const placements = await readPlacements(tx, talkId);
 
     const target = (direction === "next" ? nextStep : previousStep)(
       {
@@ -338,19 +456,31 @@ export async function moveSlide(
       return null;
     }
 
-    const [activity, live] = await Promise.all([
+    const slide = clampSlide(updated.slide, updated.count);
+    const [activity, live, next] = await Promise.all([
       updated.currentActivityId
         ? readActivity(tx, talkId, updated.currentActivityId)
         : Promise.resolve(null),
       readLiveActivity(tx, talkId, updated.currentActivityId),
+      readNextStep(
+        tx,
+        talkId,
+        {
+          slide,
+          count: updated.count,
+          activityId: updated.currentActivityId,
+        },
+        placements,
+      ),
     ]);
 
     return {
-      slide: clampSlide(updated.slide, updated.count),
+      slide,
       count: updated.count,
       revision: updated.revision,
       activity,
       live,
+      next,
     };
   });
 }
@@ -388,18 +518,32 @@ export async function reportSlideCount(
     return null;
   }
 
-  const [activity, live] = await Promise.all([
+  const slide = clampSlide(row.slide, row.count);
+  const [activity, live, next] = await Promise.all([
     row.currentActivityId
       ? readActivity(db, talkId, row.currentActivityId)
       : Promise.resolve(null),
     readLiveActivity(db, talkId, row.currentActivityId),
+    readPlacements(db, talkId).then((placements) =>
+      readNextStep(
+        db,
+        talkId,
+        {
+          slide,
+          count: row.count,
+          activityId: row.currentActivityId,
+        },
+        placements,
+      ),
+    ),
   ]);
   return {
-    slide: clampSlide(row.slide, row.count),
+    slide,
     count: row.count,
     revision: row.revision,
     activity,
     live,
+    next,
   };
 }
 
@@ -472,12 +616,17 @@ export async function clearSlides(
 
 /** Turns a loaded talk row into the payload both screens poll for. */
 export function slideStateFromTalk(talk: TalkRow): SlideState {
+  const slide = clampSlide(talk.currentSlide, talk.slideCount);
   return {
-    slide: clampSlide(talk.currentSlide, talk.slideCount),
+    slide,
     count: talk.slideCount,
     revision: talk.slideRevision,
     slidesUpdatedAt: talk.slidesUpdatedAt?.toISOString() ?? null,
     activity: null,
     live: null,
+    next:
+      talk.slideCount !== null && slide >= talk.slideCount
+        ? null
+        : { kind: "slide", slide: clampSlide(slide + 1, talk.slideCount) },
   };
 }
