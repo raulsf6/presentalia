@@ -6,7 +6,10 @@ import {
   closeActivityAction,
   launchActivityAction,
 } from "@/actions/activities";
-import { rankTextActivityAction } from "@/actions/text";
+import {
+  publishTextUnrankedAction,
+  rankTextActivityAction,
+} from "@/actions/text";
 import { ActivityTypeBadge } from "@/components/ActivityTypeBadge";
 import { BackLink } from "@/components/BackLink";
 import { useT, useLocale } from "@/components/I18nProvider";
@@ -15,6 +18,7 @@ import { ArrowLeftIcon, ArrowRightIcon } from "@/components/icons";
 import type { PDFDocumentProxy } from "@/lib/deck/pdf";
 import type {
   NextStep,
+  SlideActivity,
   SlideDirection,
   SlideLiveActivity,
   SlideState,
@@ -51,6 +55,16 @@ function closeLabel(type: SlideLiveActivity["type"]): MessageKey {
   return CLOSE_KEYS[type];
 }
 
+/** Which action is in flight, so the strip can label the button that started it. */
+type Pending = "launch" | "rank" | "close" | "unranked" | null;
+
+/** A failed ranking leaves the activity locked and the presenter to recover. */
+function rankingFailed(
+  activity: Pick<SlideActivity, "status" | "ranking">,
+): boolean {
+  return activity.status === "locked" && activity.ranking === "failed";
+}
+
 /**
  * The phone clicker. Two halves, one job each, a peek at the step the forward
  * button will land on, and a strip for the activity the deck is sitting on. It
@@ -78,7 +92,8 @@ export function RemoteDeck({
     enabled: hasSlides,
   });
   const { pdf, error: pdfError } = usePdfDocument(talkId, slidesUpdatedAt);
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
+  const [pending, setPending] = useState<Pending>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   useWakeLock(hasSlides);
@@ -115,14 +130,24 @@ export function RemoteDeck({
     });
   }
 
-  function run(action: () => Promise<{ ok: true } | ActionFailure>) {
+  function run(
+    mode: Exclude<Pending, null>,
+    action: () => Promise<{ ok: true } | ActionFailure>,
+  ) {
     setActionError(null);
+    setPending(mode);
     startTransition(async () => {
-      const result = await action();
-      if (!result.ok) {
+      try {
+        const result = await action();
+        if (!result.ok) {
+          setActionError(t("errors.generic.retry"));
+        }
+      } catch {
         setActionError(t("errors.generic.retry"));
+      } finally {
+        setPending(null);
+        refresh();
       }
-      refresh();
     });
   }
 
@@ -189,14 +214,21 @@ export function RemoteDeck({
           pending={pending}
           error={actionError}
           onLaunch={() =>
-            run(() => launchActivityAction(talkId, state.activity!.id))
+            run("launch", () =>
+              launchActivityAction(talkId, state.activity!.id),
+            )
           }
           onClose={() =>
-            run(() => closeActivityAction(talkId, state.activity!.id))
+            run("close", () => closeActivityAction(talkId, state.activity!.id))
           }
           onRank={() =>
-            run(() =>
+            run("rank", () =>
               rankTextActivityAction(talkId, state.activity!.id, locale),
+            )
+          }
+          onPublishUnranked={() =>
+            run("unranked", () =>
+              publishTextUnrankedAction(talkId, state.activity!.id),
             )
           }
         />
@@ -206,10 +238,21 @@ export function RemoteDeck({
           pending={pending}
           error={actionError}
           onClose={(type) =>
-            run(() =>
+            run(
+              type === "text" ? "rank" : "close",
               type === "text"
-                ? rankTextActivityAction(talkId, state.live!.id, locale)
-                : closeActivityAction(talkId, state.live!.id),
+                ? () => rankTextActivityAction(talkId, state.live!.id, locale)
+                : () => closeActivityAction(talkId, state.live!.id),
+            )
+          }
+          onRank={() =>
+            run("rank", () =>
+              rankTextActivityAction(talkId, state.live!.id, locale),
+            )
+          }
+          onPublishUnranked={() =>
+            run("unranked", () =>
+              publishTextUnrankedAction(talkId, state.live!.id),
             )
           }
         />
@@ -232,16 +275,19 @@ function ActivityStrip({
   onLaunch,
   onClose,
   onRank,
+  onPublishUnranked,
 }: {
   activity: NonNullable<SlideState["activity"]>;
-  pending: boolean;
+  pending: Pending;
   error: string | null;
   onLaunch: () => void;
   onClose: () => void;
   onRank: () => void;
+  onPublishUnranked: () => void;
 }) {
   const t = useT();
   const isText = activity.type === "text";
+  const failed = rankingFailed(activity);
 
   return (
     <section className="border-ink mx-4 mb-1 flex flex-col gap-2 rounded-[12px] border-[3px] bg-white p-3">
@@ -253,11 +299,11 @@ function ActivityStrip({
       {activity.status === "ready" ? (
         <button
           type="button"
-          disabled={pending}
+          disabled={pending !== null}
           onClick={onLaunch}
           className="btn btn-green w-full"
         >
-          {pending ? (
+          {pending === "launch" ? (
             <>
               {t("remote.launching")} <LoadingDots />
             </>
@@ -272,11 +318,11 @@ function ActivityStrip({
       {activity.status === "active" ? (
         <button
           type="button"
-          disabled={pending}
+          disabled={pending !== null}
           onClick={isText ? onRank : onClose}
           className="btn btn-ink w-full"
         >
-          {pending ? (
+          {pending === "rank" || pending === "close" ? (
             <>
               {isText ? t("remote.ranking") : t("remote.closing")}{" "}
               <LoadingDots />
@@ -287,10 +333,18 @@ function ActivityStrip({
         </button>
       ) : null}
 
-      {activity.status === "locked" ? (
+      {activity.status === "locked" && !failed ? (
         <span className="text-muted text-sm font-bold">
           {t("remote.rankingProgress")}
         </span>
+      ) : null}
+
+      {failed ? (
+        <RankingRecovery
+          pending={pending}
+          onRank={onRank}
+          onPublishUnranked={onPublishUnranked}
+        />
       ) : null}
 
       {error ? (
@@ -307,15 +361,19 @@ function ElsewhereStrip({
   pending,
   error,
   onClose,
+  onRank,
+  onPublishUnranked,
 }: {
   activity: SlideLiveActivity;
-  pending: boolean;
+  pending: Pending;
   error: string | null;
   onClose: (type: SlideLiveActivity["type"]) => void;
+  onRank: () => void;
+  onPublishUnranked: () => void;
 }) {
   const t = useT();
   const isText = activity.type === "text";
-  const ranking = activity.status === "locked";
+  const failed = rankingFailed(activity);
 
   return (
     <section className="border-ink mx-4 mb-1 flex flex-col gap-2 rounded-[12px] border-[3px] bg-white p-3">
@@ -331,18 +389,24 @@ function ElsewhereStrip({
         {activity.question}
       </p>
 
-      {ranking ? (
+      {failed ? (
+        <RankingRecovery
+          pending={pending}
+          onRank={onRank}
+          onPublishUnranked={onPublishUnranked}
+        />
+      ) : activity.status === "locked" ? (
         <p className="text-muted text-sm font-bold">
           {t("remote.rankingInProgress")}
         </p>
       ) : (
         <button
           type="button"
-          disabled={pending}
+          disabled={pending !== null}
           onClick={() => onClose(activity.type)}
           className="btn btn-ink w-full"
         >
-          {pending ? (
+          {pending === "rank" || pending === "close" ? (
             <>
               {isText ? t("remote.ranking") : t("remote.closing")}{" "}
               <LoadingDots />
@@ -359,6 +423,53 @@ function ElsewhereStrip({
         </p>
       ) : null}
     </section>
+  );
+}
+
+/** After a failed ranking the activity stays locked: retry it, or close with every answer. */
+function RankingRecovery({
+  pending,
+  onRank,
+  onPublishUnranked,
+}: {
+  pending: Pending;
+  onRank: () => void;
+  onPublishUnranked: () => void;
+}) {
+  const t = useT();
+
+  return (
+    <>
+      <p className="text-red text-xs font-bold">{t("remote.rankingFailed")}</p>
+      <button
+        type="button"
+        disabled={pending !== null}
+        onClick={onRank}
+        className="btn btn-green w-full"
+      >
+        {pending === "rank" ? (
+          <>
+            {t("remote.ranking")} <LoadingDots />
+          </>
+        ) : (
+          t("remote.retryRanking")
+        )}
+      </button>
+      <button
+        type="button"
+        disabled={pending !== null}
+        onClick={onPublishUnranked}
+        className="btn btn-ink w-full"
+      >
+        {pending === "unranked" ? (
+          <>
+            {t("remote.closing")} <LoadingDots />
+          </>
+        ) : (
+          t("remote.closeNoRank")
+        )}
+      </button>
+    </>
   );
 }
 

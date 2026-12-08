@@ -5,7 +5,10 @@ import { AnsweredCounter } from "@/components/AnsweredCounter";
 import { useT } from "@/components/I18nProvider";
 import { useLiveResults } from "@/components/useLiveResults";
 import { isRemovedAnswer } from "@/lib/activities/text-activity";
-import type { TextResultsPayload } from "@/lib/activities/text-results";
+import type {
+  TextResultsPayload,
+  TextResultsRow,
+} from "@/lib/activities/text-results";
 
 const textIsLive = (payload: TextResultsPayload) =>
   payload.activity.status !== "closed";
@@ -54,6 +57,9 @@ export function TextLiveResults({
   const large = projector;
   const closed = activity.status === "closed";
   const ranked = mode === "ranked";
+  // The model ranks only a few answers; the rest are published unranked.
+  const rankedRows = rows.filter((row) => row.rank !== null);
+  const otherRows = rows.filter((row) => row.rank === null);
 
   return (
     <section className={`flex flex-col ${large ? "gap-10" : "gap-7"}`}>
@@ -135,73 +141,75 @@ export function TextLiveResults({
           {rows.length === 0 ? (
             <p className="empty">{t("results.allFiltered")}</p>
           ) : ranked ? (
-            <ol className={`flex flex-col ${large ? "gap-7" : "gap-4"}`}>
-              {rows.map((row) => (
-                <li
-                  key={row.answerId}
-                  className={`card ${large ? "p-6 md:p-8" : "p-4 md:p-5"}`}
-                >
-                  <div className="flex items-baseline gap-3">
-                    <span
-                      className={`font-display text-ink shrink-0 ${
-                        large ? "text-4xl" : "text-xl"
-                      }`}
-                    >
-                      {row.rank}.
-                    </span>
-                    <div className="flex flex-col gap-2">
-                      <p
-                        className={`text-ink font-bold ${
-                          large
-                            ? "text-2xl md:text-3xl"
-                            : "text-base md:text-lg"
+            <>
+              <ol className={`flex flex-col ${large ? "gap-7" : "gap-4"}`}>
+                {rankedRows.map((row) => (
+                  <li
+                    key={row.answerId}
+                    className={`card ${large ? "p-6 md:p-8" : "p-4 md:p-5"}`}
+                  >
+                    <div className="flex items-baseline gap-3">
+                      <span
+                        className={`font-display text-ink shrink-0 ${
+                          large ? "text-4xl" : "text-xl"
                         }`}
                       >
-                        {isRemovedAnswer(row.body)
-                          ? t("text.answerRemoved")
-                          : row.body}
-                        {row.name ? (
-                          <span className="text-muted ml-2 text-xs font-semibold">
-                            {row.name}
-                          </span>
-                        ) : null}
-                      </p>
-                      {row.rationale && row.rank !== null && row.rank <= 5 ? (
+                        {row.rank}.
+                      </span>
+                      <div className="flex flex-col gap-2">
                         <p
-                          className={`text-muted font-semibold ${
-                            large ? "text-base" : "text-xs"
+                          className={`text-ink font-bold ${
+                            large
+                              ? "text-2xl md:text-3xl"
+                              : "text-base md:text-lg"
                           }`}
                         >
-                          {row.rationale}
+                          {isRemovedAnswer(row.body)
+                            ? t("text.answerRemoved")
+                            : row.body}
+                          {row.name ? (
+                            <span className="text-muted ml-2 text-xs font-semibold">
+                              {row.name}
+                            </span>
+                          ) : null}
                         </p>
-                      ) : null}
+                        {row.rationale && row.rank !== null && row.rank <= 5 ? (
+                          <p
+                            className={`text-muted font-semibold ${
+                              large ? "text-base" : "text-xs"
+                            }`}
+                          >
+                            {row.rationale}
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
-                </li>
-              ))}
-            </ol>
+                  </li>
+                ))}
+              </ol>
+
+              {otherRows.length > 0 ? (
+                <section className="flex flex-col gap-3">
+                  <h2 className="section-label">
+                    {t(
+                      otherRows.length === 1
+                        ? "results.otherAnswers.one"
+                        : "results.otherAnswers.other",
+                      { count: otherRows.length },
+                    )}
+                  </h2>
+                  <ul className={`flex flex-col ${large ? "gap-4" : "gap-3"}`}>
+                    {otherRows.map((row) => (
+                      <PlainAnswer key={row.answerId} row={row} large={large} />
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+            </>
           ) : (
             <ul className={`flex flex-col ${large ? "gap-4" : "gap-3"}`}>
               {rows.map((row) => (
-                <li
-                  key={row.answerId}
-                  className={`card ${large ? "p-6" : "p-4"}`}
-                >
-                  <p
-                    className={`text-ink font-bold ${
-                      large ? "text-2xl" : "text-base"
-                    }`}
-                  >
-                    {isRemovedAnswer(row.body)
-                      ? t("text.answerRemoved")
-                      : row.body}
-                    {row.name ? (
-                      <span className="text-muted ml-2 text-xs font-semibold">
-                        {row.name}
-                      </span>
-                    ) : null}
-                  </p>
-                </li>
+                <PlainAnswer key={row.answerId} row={row} large={large} />
               ))}
             </ul>
           )}
@@ -257,5 +265,23 @@ export function TextLiveResults({
         </>
       )}
     </section>
+  );
+}
+
+/** An answer with no position: published as it was submitted. */
+function PlainAnswer({ row, large }: { row: TextResultsRow; large: boolean }) {
+  const t = useT();
+
+  return (
+    <li className={`card ${large ? "p-6" : "p-4"}`}>
+      <p className={`text-ink font-bold ${large ? "text-2xl" : "text-base"}`}>
+        {isRemovedAnswer(row.body) ? t("text.answerRemoved") : row.body}
+        {row.name ? (
+          <span className="text-muted ml-2 text-xs font-semibold">
+            {row.name}
+          </span>
+        ) : null}
+      </p>
+    </li>
   );
 }

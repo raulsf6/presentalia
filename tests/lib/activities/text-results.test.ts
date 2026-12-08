@@ -203,6 +203,67 @@ describe("buildTextResultsPayload", () => {
     ]);
   });
 
+  test("answers the model neither ranked nor dropped are published after the ranked ones", () => {
+    const payload = buildTextResultsPayload(
+      source({
+        activity: { ...source().activity, status: "closed", closedAt: at(5) },
+        run: rankedRun,
+        rankings: [
+          {
+            answerId: "c",
+            rank: 1,
+            rationale: "Most concrete.",
+            dropReason: null,
+          },
+          {
+            answerId: "b",
+            rank: null,
+            rationale: null,
+            dropReason: "Spam",
+          },
+        ],
+      }),
+    );
+
+    expect(payload.mode).toBe("ranked");
+    expect(payload.rows).toEqual([
+      {
+        answerId: "c",
+        rank: 1,
+        body: "Rewrite the roadmap.",
+        rationale: "Most concrete.",
+        name: null,
+      },
+      {
+        answerId: "a",
+        rank: null,
+        body: "Ship the small thing.",
+        rationale: null,
+        name: null,
+      },
+    ]);
+    expect(payload.droppedCount).toBe(1);
+  });
+
+  test("left-out answers follow submission order", () => {
+    const payload = buildTextResultsPayload(
+      source({
+        activity: { ...source().activity, status: "closed", closedAt: at(5) },
+        run: rankedRun,
+        rankings: [
+          { answerId: "b", rank: 1, rationale: null, dropReason: null },
+        ],
+      }),
+    );
+
+    expect(payload.mode).toBe("ranked");
+    expect(payload.rows.map((row) => [row.answerId, row.rank])).toEqual([
+      ["b", 1],
+      ["a", null],
+      ["c", null],
+    ]);
+  });
+
   test("identifiable results expose emails to people, never to the projector", () => {
     const base = source({
       activity: {

@@ -6,7 +6,10 @@ import {
   closeActivityAction,
   launchActivityAction,
 } from "@/actions/activities";
-import { rankTextActivityAction } from "@/actions/text";
+import {
+  publishTextUnrankedAction,
+  rankTextActivityAction,
+} from "@/actions/text";
 import { ActivityTypeBadge } from "@/components/ActivityTypeBadge";
 import { CloudLiveResults } from "@/components/CloudLiveResults";
 import { useT, useLocale } from "@/components/I18nProvider";
@@ -127,7 +130,11 @@ export function ActivityStep({
   const [payload, setPayload] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
+  const [pendingMode, setPendingMode] = useState<
+    "launch" | "close" | "rank" | "unranked" | null
+  >(null);
+  const pending = pendingMode !== null;
 
   useEffect(() => {
     let cancelled = false;
@@ -163,23 +170,29 @@ export function ActivityStep({
 
   const canLaunch = activity.status === "ready";
   const isText = activity.type === "text";
-  const ranking =
-    activity.status === "locked" &&
-    (payload?.type !== "text" || payload.payload.run?.status === "running");
   const rankingFailed =
-    activity.status === "locked" &&
-    payload?.type === "text" &&
-    payload.payload.run?.status === "failed";
+    activity.status === "locked" && activity.ranking === "failed";
+  const ranking = activity.status === "locked" && !rankingFailed;
   const canClose = activity.status === "active";
 
-  function run(action: () => Promise<{ ok: true } | ActionFailure>) {
+  function run(
+    mode: NonNullable<typeof pendingMode>,
+    action: () => Promise<{ ok: true } | ActionFailure>,
+  ) {
     setActionError(null);
+    setPendingMode(mode);
     startTransition(async () => {
-      const result = await action();
-      if (!result.ok) {
+      try {
+        const result = await action();
+        if (!result.ok) {
+          setActionError(t("errors.generic.retry"));
+        }
+      } catch {
         setActionError(t("errors.generic.retry"));
+      } finally {
+        setPendingMode(null);
+        onStateChanged();
       }
-      onStateChanged();
     });
   }
 
@@ -263,7 +276,7 @@ export function ActivityStep({
                 type="button"
                 disabled={pending}
                 onClick={() =>
-                  run(() => launchActivityAction(talkId, activity.id))
+                  run("launch", () => launchActivityAction(talkId, activity.id))
                 }
                 className="btn btn-green"
               >
@@ -284,7 +297,7 @@ export function ActivityStep({
                 type="button"
                 disabled={pending}
                 onClick={() =>
-                  run(() => closeActivityAction(talkId, activity.id))
+                  run("close", () => closeActivityAction(talkId, activity.id))
                 }
                 className="btn btn-ink"
               >
@@ -303,7 +316,9 @@ export function ActivityStep({
                 type="button"
                 disabled={pending}
                 onClick={() =>
-                  run(() => rankTextActivityAction(talkId, activity.id, locale))
+                  run("rank", () =>
+                    rankTextActivityAction(talkId, activity.id, locale),
+                  )
                 }
                 className="btn btn-green"
               >
@@ -324,22 +339,40 @@ export function ActivityStep({
             ) : null}
 
             {rankingFailed ? (
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() =>
-                  run(() => rankTextActivityAction(talkId, activity.id, locale))
-                }
-                className="btn btn-green"
-              >
-                {pending ? (
-                  <>
-                    {t("activityStep.retrying")} <LoadingDots />
-                  </>
-                ) : (
-                  t("activityStep.retryRanking")
-                )}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    run("rank", () =>
+                      rankTextActivityAction(talkId, activity.id, locale),
+                    )
+                  }
+                  className="btn btn-green"
+                >
+                  {pendingMode === "rank" ? (
+                    <>
+                      {t("activityStep.retrying")} <LoadingDots />
+                    </>
+                  ) : (
+                    t("activityStep.retryRanking")
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    run("unranked", () =>
+                      publishTextUnrankedAction(talkId, activity.id),
+                    )
+                  }
+                  className="btn btn-ghost"
+                >
+                  {pendingMode === "unranked"
+                    ? t("remote.closing")
+                    : t("activityStep.closeNoRank")}
+                </button>
+              </>
             ) : null}
 
             <button type="button" onClick={onNext} className="btn btn-ghost">

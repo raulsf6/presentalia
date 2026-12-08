@@ -122,10 +122,24 @@ export function buildTextResultsPayload(
     showNames ? answer.name : null;
 
   const byId = new Map(source.answers.map((answer) => [answer.id, answer]));
+  const unrankedRows = (answers: TextResultsAnswer[]): TextResultsRow[] =>
+    [...answers]
+      .sort(
+        (left, right) =>
+          left.createdAt.getTime() - right.createdAt.getTime() ||
+          left.id.localeCompare(right.id),
+      )
+      .map((answer) => ({
+        answerId: answer.id,
+        rank: null,
+        body: answer.body,
+        rationale: null,
+        name: nameFor(answer),
+      }));
   let rows: TextResultsRow[];
 
   if (publishedRun) {
-    rows = source.rankings
+    const ranked = source.rankings
       .filter((ranking) => ranking.rank !== null && ranking.dropReason === null)
       .sort((left, right) => (left.rank ?? 0) - (right.rank ?? 0))
       .flatMap((ranking) => {
@@ -142,23 +156,22 @@ export function buildTextResultsPayload(
             ]
           : [];
       });
+    // The model ranks a few answers and drops the rest it rejects; whatever it
+    // left unmentioned is still a real answer, so it is published unranked.
+    const mentioned = new Set(
+      source.rankings.map((ranking) => ranking.answerId),
+    );
+    rows = [
+      ...ranked,
+      ...unrankedRows(
+        source.answers.filter((answer) => !mentioned.has(answer.id)),
+      ),
+    ];
   } else if (
     closed ||
     (activity.status === "locked" && isManager && !projector)
   ) {
-    rows = [...source.answers]
-      .sort(
-        (left, right) =>
-          left.createdAt.getTime() - right.createdAt.getTime() ||
-          left.id.localeCompare(right.id),
-      )
-      .map((answer) => ({
-        answerId: answer.id,
-        rank: null,
-        body: answer.body,
-        rationale: null,
-        name: nameFor(answer),
-      }));
+    rows = unrankedRows(source.answers);
   } else {
     rows = [];
   }

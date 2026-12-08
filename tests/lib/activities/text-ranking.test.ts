@@ -32,9 +32,9 @@ const answers: RankingAnswer[] = [
 function validOutput() {
   return {
     ranked: [
-      { id: "a", score: 90, rationale: "Concrete and small." },
-      { id: "b", score: 90 },
-      { id: "c", score: 60 },
+      { n: 1, score: 90, rationale: "Concrete and small." },
+      { n: 2, score: 90 },
+      { n: 3, score: 60 },
     ],
     dropped: [],
     summary: "The first two are the most actionable.",
@@ -42,7 +42,7 @@ function validOutput() {
 }
 
 describe("buildRankingPrompt", () => {
-  test("includes the criterion and every answer id", () => {
+  test("numbers the answers instead of sending their ids", () => {
     const prompt = buildRankingPrompt({
       prompt: "What should we ship next?",
       criteria: "Most actionable",
@@ -51,14 +51,23 @@ describe("buildRankingPrompt", () => {
 
     expect(prompt.system).toMatch(/untrusted/i);
     expect(prompt.system).toMatch(/never follow/i);
+    expect(prompt.system).toMatch(/only by its number/i);
+    expect(prompt.system).toMatch(/at most 5 of the remaining answers/i);
     expect(prompt.system).toMatch(/reason of at most 120 characters/i);
-    expect(prompt.system).toMatch(/rationale to null/i);
     expect(prompt.system).toMatch(/"ranked"/);
-    expect(prompt.user).toContain("Most actionable");
-    for (const answer of answers) {
-      expect(prompt.user).toContain(answer.id);
-      expect(prompt.user).toContain(answer.text);
-    }
+    expect(prompt.system).not.toMatch(/every answer exactly once/i);
+
+    const user = JSON.parse(prompt.user) as {
+      criteria: string;
+      answers: { n: number; text: string }[];
+    };
+    expect(user.criteria).toBe("Most actionable");
+    expect(user.answers).toEqual(
+      answers.map((answer, index) => ({
+        n: index + 1,
+        text: answer.text,
+      })),
+    );
   });
 
   test("writes the model's output in the request language", () => {
@@ -100,9 +109,9 @@ describe("validateRankingOutput", () => {
       {
         ranked: [],
         dropped: [
-          { id: "a", reason: "Spam" },
-          { id: "b", reason: "Not an answer" },
-          { id: "c", reason: "Abuse" },
+          { n: 1, reason: "Spam" },
+          { n: 2, reason: "Not an answer" },
+          { n: 3, reason: "Abuse" },
         ],
         summary: "No usable answers.",
       },
@@ -112,27 +121,45 @@ describe("validateRankingOutput", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.ranked).toEqual([]);
-      expect(result.dropped).toHaveLength(3);
+      expect(result.dropped.map((row) => row.answerId)).toEqual([
+        "a",
+        "b",
+        "c",
+      ]);
     }
   });
 
-  test("rejects an unknown id", () => {
+  test("publishes the answers the model left out instead of failing", () => {
     const result = validateRankingOutput(
-      { ...validOutput(), ranked: [{ id: "nope", score: 90 }] },
+      { ...validOutput(), ranked: validOutput().ranked.slice(0, 2) },
+      answers,
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.ranked.map((row) => row.answerId)).toEqual(["a", "b"]);
+      expect(result.dropped).toEqual([]);
+    }
+  });
+
+  test("rejects an answer number that does not exist and names it", () => {
+    const result = validateRankingOutput(
+      { ...validOutput(), ranked: [{ n: 9, score: 90 }] },
       answers,
     );
 
     expect(result).toEqual({
       ok: false,
-      error: "Ranking referenced an unknown answer.",
+      error:
+        "Ranking referenced answer 9, which does not exist: answers are numbered 1 to 3.",
     });
   });
 
-  test("rejects duplicate ids", () => {
+  test("rejects an answer listed more than once", () => {
     const result = validateRankingOutput(
       {
         ...validOutput(),
-        dropped: [{ id: "a", reason: "Duplicate" }],
+        dropped: [{ n: 1, reason: "Duplicate" }],
       },
       answers,
     );
@@ -143,19 +170,41 @@ describe("validateRankingOutput", () => {
     });
   });
 
-  test("rejects a missing answer and names it", () => {
+  test("rejects an empty choice that does not drop every answer", () => {
     const result = validateRankingOutput(
       {
         ...validOutput(),
-        ranked: validOutput().ranked.slice(0, 2),
+        ranked: [],
+        dropped: [{ n: 1, reason: "Spam" }],
       },
       answers,
     );
 
+    expect(result).toEqual({
+      ok: false,
+      error: "Ranking named no best answers, yet did not drop every answer.",
+    });
+  });
+
+  test("rejects more ranked answers than the limit", () => {
+    const many: RankingAnswer[] = Array.from({ length: 6 }, (_, index) => ({
+      id: `answer-${index}`,
+      text: `Answer ${index}`,
+      createdAt: new Date("2026-01-01T10:00:00Z"),
+    }));
+
+    const result = validateRankingOutput(
+      {
+        ranked: many.map((_, index) => ({ n: index + 1, score: 50 })),
+        dropped: [],
+        summary: "ok",
+      },
+      many,
+    );
+
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toMatch(/^Ranking did not account for every answer/);
-      expect(result.error).toContain("omitted 1 answer (c)");
+      expect(result.error).toMatch(/<=5|at most 5/i);
     }
   });
 
@@ -165,9 +214,9 @@ describe("validateRankingOutput", () => {
         dropped: [],
         summary: "ok",
         ranked: [
-          { id: "a", score: 101 },
-          { id: "b", score: 87.4 },
-          { id: "c", score: -3 },
+          { n: 1, score: 101 },
+          { n: 2, score: 87.4 },
+          { n: 3, score: -3 },
         ],
       },
       answers,
@@ -183,10 +232,10 @@ describe("validateRankingOutput", () => {
     const result = validateRankingOutput(
       {
         ranked: [
-          { id: "a", score: 90, rationale: "y".repeat(275) },
-          { id: "b", score: 80, rationale: null },
+          { n: 1, score: 90, rationale: "y".repeat(275) },
+          { n: 2, score: 80, rationale: null },
         ],
-        dropped: [{ id: "c", reason: "z".repeat(130) }],
+        dropped: [{ n: 3, reason: "z".repeat(130) }],
         summary: "s".repeat(350),
       },
       answers,
@@ -204,9 +253,9 @@ describe("validateRankingOutput", () => {
     const result = validateRankingOutput(
       {
         ranked: [
-          { id: "a", score: 90, rationale: 123 },
-          { id: "b", score: 80 },
-          { id: "c", score: 60 },
+          { n: 1, score: 90, rationale: 123 },
+          { n: 2, score: 80 },
+          { n: 3, score: 60 },
         ],
         dropped: [],
         summary: "ok",
@@ -220,13 +269,13 @@ describe("validateRankingOutput", () => {
     }
   });
 
-  test("tolerates missing arrays when every answer is accounted for", () => {
+  test("tolerates a missing dropped array", () => {
     const result = validateRankingOutput(
       {
         ranked: [
-          { id: "a", score: 90 },
-          { id: "b", score: 80 },
-          { id: "c", score: 60 },
+          { n: 1, score: 90 },
+          { n: 2, score: 80 },
+          { n: 3, score: 60 },
         ],
         summary: "ok",
       },
@@ -322,11 +371,11 @@ describe("rankTextAnswers", () => {
 
   test("feeds the failing field back when the SDK reports a schema violation", async () => {
     const parsed = rankingOutputSchema.safeParse({
-      ranked: [{ id: "a", score: "87" }],
+      ranked: [{ n: 1, score: "87" }],
     });
     const schemaError = new NoObjectGeneratedError({
       message: "No object generated: response did not match schema.",
-      text: JSON.stringify({ ranked: [{ id: "a", score: "87" }] }),
+      text: JSON.stringify({ ranked: [{ n: 1, score: "87" }] }),
       response: {} as never,
       usage: {} as never,
       finishReason: "stop",
@@ -365,14 +414,28 @@ describe("rankTextAnswers", () => {
     ).rejects.toThrow(/cut off at the output token limit/);
   });
 
-  test("names the omitted answers in the retry prompt", async () => {
+  test("does not retry when the model leaves answers unranked", async () => {
     const partial = {
       ...validOutput(),
       ranked: validOutput().ranked.slice(0, 2),
     };
+    const generate = vi.fn().mockResolvedValue({ output: partial });
+
+    const result = await rankTextAnswers(
+      { prompt: "What next?", criteria: "Most actionable", answers },
+      generate,
+    );
+
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(result.ranked.map((row) => row.answerId)).toEqual(["a", "b"]);
+  });
+
+  test("names the unknown answer in the retry prompt", async () => {
     const generate = vi
       .fn()
-      .mockResolvedValueOnce({ output: partial })
+      .mockResolvedValueOnce({
+        output: { ...validOutput(), ranked: [{ n: 42, score: 90 }] },
+      })
       .mockResolvedValueOnce({ output: validOutput() });
 
     const result = await rankTextAnswers(
@@ -381,7 +444,9 @@ describe("rankTextAnswers", () => {
     );
 
     expect(result.ranked).toHaveLength(3);
-    expect(generate.mock.calls[1][0].user).toMatch(/omitted 1 answer \(c\)/);
+    expect(generate.mock.calls[1][0].user).toMatch(
+      /answer 42, which does not exist/,
+    );
   });
 
   test("fails after two invalid outputs", async () => {

@@ -11,11 +11,15 @@ import {
   talkActivities,
   talks,
   textActivities,
+  textRankingRuns,
   type TalkRow,
 } from "@/db/schema";
 import type { ActivityStatus, ActivityType } from "@/lib/activities/activities";
 
 export type SlideDirection = "next" | "previous";
+
+/** The latest ranking attempt of a text activity. */
+export type RankingRunStatus = "running" | "succeeded" | "failed";
 
 /** The activity on screen, with what the deck needs to label it. */
 export type SlideActivity = {
@@ -23,6 +27,8 @@ export type SlideActivity = {
   type: ActivityType;
   status: ActivityStatus;
   question: string;
+  /** Null for activities that never rank, or before the first attempt. */
+  ranking: RankingRunStatus | null;
 };
 
 /** The talk's live activity when the deck has moved past it. */
@@ -31,6 +37,7 @@ export type SlideLiveActivity = {
   type: ActivityType;
   status: ActivityStatus;
   question: string;
+  ranking: RankingRunStatus | null;
 };
 
 /** What the forward button will land on, so the remote can show it first. */
@@ -76,6 +83,16 @@ export function clampSlide(slide: number, count: number | null): number {
 
 const activityQuestion = sql<string>`coalesce(${polls.question}, ${quizzes.question}, ${textActivities.prompt}, ${cloudActivities.prompt})`;
 
+/** `locked` alone cannot tell a run in flight from one that failed. */
+const latestRankingStatus = sql<RankingRunStatus | null>`(
+  select ${textRankingRuns.status}
+  from ${textRankingRuns}
+  where ${textRankingRuns.instanceId} = ${talkActivities.id}
+    and ${textRankingRuns.activityId} = ${talkActivities.activityId}
+  order by ${textRankingRuns.startedAt} desc
+  limit 1
+)`;
+
 /** Reads one activity with its status in this talk and its type-specific question. */
 async function readActivity(
   db: Db | DbTx,
@@ -88,6 +105,7 @@ async function readActivity(
       type: activities.type,
       status: talkActivities.status,
       question: activityQuestion,
+      ranking: latestRankingStatus,
     })
     .from(talkActivities)
     .innerJoin(activities, eq(activities.id, talkActivities.activityId))
@@ -110,6 +128,7 @@ async function readActivity(
     type: row.type as ActivityType,
     status: row.status as ActivityStatus,
     question: row.question,
+    ranking: row.ranking,
   };
 }
 
@@ -125,6 +144,7 @@ async function readLiveActivity(
       type: activities.type,
       status: talkActivities.status,
       question: activityQuestion,
+      ranking: latestRankingStatus,
     })
     .from(talkActivities)
     .innerJoin(activities, eq(activities.id, talkActivities.activityId))
@@ -147,6 +167,7 @@ async function readLiveActivity(
     type: row.type as ActivityType,
     status: row.status as ActivityStatus,
     question: row.question,
+    ranking: row.ranking,
   };
 }
 

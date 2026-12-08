@@ -343,7 +343,7 @@ export const es: Record<MessageKey, string> = {
   "activity.rankedFor": "Clasificadas según: {criteria}",
   "activity.howItWorks": "Cómo funciona",
   "activity.textHow":
-    "Los asistentes envían una respuesta breve cada uno. Al cerrar, la IA clasifica todas las respuestas según el criterio y la sala ve el resultado al instante. También puedes cerrar sin clasificar y publicar todas las respuestas en el orden en que se enviaron.",
+    "Los asistentes envían una respuesta breve cada uno. Al cerrar, la IA elige las cinco respuestas que mejor cumplen el criterio y las muestra primero; las demás se enumeran debajo en el orden en que se enviaron. También puedes cerrar sin clasificar y publicar todas las respuestas en el orden en que se enviaron.",
   "activity.textNoIdentity":
     "Las respuestas se envían al modelo de IA sin la identidad de los asistentes.",
   "activity.cloudHow":
@@ -409,6 +409,8 @@ export const es: Record<MessageKey, string> = {
   "results.omitted.one": "Se omitió {count} respuesta fuera de tema.",
   "results.omitted.other": "Se omitieron {count} respuestas fuera de tema.",
   "results.omittedTitle": "Respuestas omitidas (solo presentador)",
+  "results.otherAnswers.one": "{count} respuesta más",
+  "results.otherAnswers.other": "{count} respuestas más",
   "results.identifiableProjector":
     "Los resultados son identificables. Los nombres están ocultos en el proyector.",
   "results.identifiable":
@@ -625,8 +627,12 @@ export const es: Record<MessageKey, string> = {
   "remote.ranking": "Clasificando…",
   "remote.closing": "Cerrando…",
   "remote.rankingProgress":
-    "Clasificación en marcha: reinténtalo desde la pantalla grande si falla.",
+    "Clasificación en marcha. Si falla, puedes reintentarla o cerrar sin clasificar.",
   "remote.rankingInProgress": "Clasificación en marcha",
+  "remote.rankingFailed":
+    "La clasificación ha fallado. Reinténtala o cierra sin clasificar.",
+  "remote.retryRanking": "Reintentar clasificación",
+  "remote.closeNoRank": "Cerrar sin clasificar",
   "remote.isLive": "{type} está en vivo",
   "remote.noSlides": "Todavía no se han subido diapositivas",
   "remote.backToTalk": "Volver a la charla",
@@ -649,6 +655,7 @@ export const es: Record<MessageKey, string> = {
   "activityStep.next": "Siguiente",
   "activityStep.retryRanking": "Reintentar clasificación",
   "activityStep.retrying": "Reintentando…",
+  "activityStep.closeNoRank": "Cerrar sin clasificar",
 
   "admin.title": "Gestionar usuarios",
   "admin.subtitle":

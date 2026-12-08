@@ -139,15 +139,21 @@ async function addAnswer(
   return id;
 }
 
-function validOutput(ids: { first: string; second: string }) {
+/** Answers are numbered in submission order: `first` is answer 1, `second` is answer 2. */
+function validOutput() {
   return {
     ranked: [
-      { id: ids.first, score: 92, rationale: "Concrete and small." },
-      { id: ids.second, score: 70 },
+      { n: 1, score: 92, rationale: "Concrete and small." },
+      { n: 2, score: 70 },
     ],
     dropped: [],
     summary: "Start small.",
   };
+}
+
+/** Structurally valid JSON that names an answer the model was never given. */
+function invalidOutput() {
+  return { ...validOutput(), ranked: [{ n: 9, score: 90 }] };
 }
 
 beforeEach(() => {
@@ -261,7 +267,7 @@ describe("rankTextActivityAction", () => {
     const first = await addAnswer(f, f.member, "Ship the small thing.");
     const second = await addAnswer(f, f.other, "Talk to users first.");
     mocks.generate.mockResolvedValue({
-      output: validOutput({ first, second }),
+      output: validOutput(),
     });
 
     const result = await rankTextActivityAction(f.talkId, f.activityId);
@@ -298,10 +304,10 @@ describe("rankTextActivityAction", () => {
 
   test("asks the model for Spanish output when the locale is Spanish", async () => {
     const f = await setup();
-    const first = await addAnswer(f, f.member, "Ship the small thing.");
-    const second = await addAnswer(f, f.other, "Talk to users first.");
+    await addAnswer(f, f.member, "Ship the small thing.");
+    await addAnswer(f, f.other, "Talk to users first.");
     mocks.generate.mockResolvedValue({
-      output: validOutput({ first, second }),
+      output: validOutput(),
     });
 
     const result = await rankTextActivityAction(f.talkId, f.activityId, "es");
@@ -329,7 +335,7 @@ describe("rankTextActivityAction", () => {
       [second, f.activityId, guestId],
     );
     mocks.generate.mockResolvedValue({
-      output: validOutput({ first, second }),
+      output: validOutput(),
     });
 
     const result = await rankTextActivityAction(f.talkId, f.activityId);
@@ -371,6 +377,87 @@ describe("rankTextActivityAction", () => {
     });
   });
 
+  test("a run the model got wrong twice can be retried from the remote", async () => {
+    const f = await setup();
+    await addAnswer(f, f.member, "Ship the small thing.");
+    await addAnswer(f, f.other, "Talk to users first.");
+    mocks.generate.mockResolvedValue({ output: invalidOutput() });
+
+    const failed = await rankTextActivityAction(f.talkId, f.activityId);
+
+    const runs = await exec(
+      f.pglite,
+      "select status, error from public.text_ranking_runs where activity_id = $1 order by started_at",
+      [f.activityId],
+    );
+    expect(failed).toEqual({
+      ok: false,
+      errorKey: "errors.text.rankingFailed",
+    });
+    expect(mocks.generate).toHaveBeenCalledTimes(2);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("does not exist"),
+    });
+
+    mocks.generate.mockResolvedValue({
+      output: validOutput(),
+    });
+    const retried = await rankTextActivityAction(f.talkId, f.activityId);
+
+    const activity = await f.pglite.query(
+      "select status from public.talk_activities where activity_id = $1",
+      [f.activityId],
+    );
+    expect(retried).toEqual({ ok: true });
+    expect(activity.rows[0]).toEqual({ status: "closed" });
+  });
+
+  test("numbers the answers in the prompt instead of sending their ids", async () => {
+    const f = await setup();
+    const first = await addAnswer(f, f.member, "Ship the small thing.");
+    const second = await addAnswer(f, f.other, "Talk to users first.");
+    mocks.generate.mockResolvedValue({ output: validOutput() });
+
+    await rankTextActivityAction(f.talkId, f.activityId);
+
+    const { user } = mocks.generate.mock.calls[0][0];
+    expect(JSON.parse(user).answers).toEqual([
+      { n: 1, text: "Ship the small thing." },
+      { n: 2, text: "Talk to users first." },
+    ]);
+    expect(user).not.toContain(first);
+    expect(user).not.toContain(second);
+  });
+
+  test("closes with only the picked answers ranked when the model skips the rest", async () => {
+    const f = await setup();
+    await addAnswer(f, f.member, "Ship the small thing.");
+    await addAnswer(f, f.other, "Talk to users first.");
+    mocks.generate.mockResolvedValue({
+      output: {
+        ...validOutput(),
+        ranked: [{ n: 1, score: 92, rationale: "Concrete and small." }],
+      },
+    });
+
+    const result = await rankTextActivityAction(f.talkId, f.activityId);
+
+    const activity = await f.pglite.query(
+      "select status from public.talk_activities where activity_id = $1",
+      [f.activityId],
+    );
+    const rankings = await f.pglite.query(
+      "select rank, score, drop_reason from public.text_rankings",
+      [],
+    );
+    expect(mocks.generate).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ ok: true });
+    expect(activity.rows[0]).toEqual({ status: "closed" });
+    expect(rankings.rows).toEqual([{ rank: 1, score: 92, drop_reason: null }]);
+  });
+
   test("refuses above the answer cap without locking", async () => {
     const f = await setup();
     await f.pglite.query(
@@ -410,8 +497,8 @@ describe("rankTextActivityAction", () => {
 
   test("sweeps a stale run and retries successfully", async () => {
     const f = await setup();
-    const first = await addAnswer(f, f.member, "Ship the small thing.");
-    const second = await addAnswer(f, f.other, "Talk to users first.");
+    await addAnswer(f, f.member, "Ship the small thing.");
+    await addAnswer(f, f.other, "Talk to users first.");
     await f.pglite.query(
       "update public.talk_activities set status = 'locked' where activity_id = $1",
       [f.activityId],
@@ -424,7 +511,7 @@ describe("rankTextActivityAction", () => {
       [f.activityId],
     );
     mocks.generate.mockResolvedValue({
-      output: validOutput({ first, second }),
+      output: validOutput(),
     });
 
     const result = await rankTextActivityAction(f.talkId, f.activityId);
@@ -487,5 +574,23 @@ describe("publishTextUnrankedAction", () => {
       errorKey: "errors.text.rankingStillRunning",
     });
     expect(activity.rows[0]).toEqual({ status: "locked" });
+  });
+
+  test("closes without ranking after a run has failed", async () => {
+    const f = await setup();
+    await addAnswer(f, f.member, "Ship the small thing.");
+    await addAnswer(f, f.other, "Talk to users first.");
+    mocks.generate.mockResolvedValue({ output: invalidOutput() });
+    const failed = await rankTextActivityAction(f.talkId, f.activityId);
+
+    const result = await publishTextUnrankedAction(f.talkId, f.activityId);
+
+    const activity = await f.pglite.query(
+      "select status from public.talk_activities where activity_id = $1",
+      [f.activityId],
+    );
+    expect(failed.ok).toBe(false);
+    expect(result).toEqual({ ok: true });
+    expect(activity.rows[0]).toEqual({ status: "closed" });
   });
 });

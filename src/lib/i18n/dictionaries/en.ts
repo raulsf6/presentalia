@@ -337,7 +337,7 @@ export const en = {
   "activity.rankedFor": "Ranked for: {criteria}",
   "activity.howItWorks": "How it works",
   "activity.textHow":
-    "Attendees submit one short answer each. When you close, the AI ranks every answer against the criterion and the room sees the result immediately. You can also close without ranking and publish every answer in submission order.",
+    "Attendees submit one short answer each. When you close, the AI picks the five answers that best meet the criterion and shows them first; every other answer is listed below in submission order. You can also close without ranking and publish every answer in submission order.",
   "activity.textNoIdentity":
     "Answers are sent to the AI model without attendee identities.",
   "activity.cloudHow":
@@ -399,6 +399,8 @@ export const en = {
   "results.omitted.one": "{count} off-topic answer was omitted.",
   "results.omitted.other": "{count} off-topic answers were omitted.",
   "results.omittedTitle": "Omitted answers (presenter only)",
+  "results.otherAnswers.one": "{count} more answer",
+  "results.otherAnswers.other": "{count} more answers",
   "results.identifiableProjector":
     "Results are identifiable. Names are hidden on the projector.",
   "results.identifiable":
@@ -612,8 +614,11 @@ export const en = {
   "remote.ranking": "Ranking…",
   "remote.closing": "Closing…",
   "remote.rankingProgress":
-    "Ranking in progress — retry from the big screen if it fails.",
+    "Ranking in progress. You can retry or close without ranking if it fails.",
   "remote.rankingInProgress": "Ranking in progress",
+  "remote.rankingFailed": "Ranking failed. Retry it or close without ranking.",
+  "remote.retryRanking": "Retry ranking",
+  "remote.closeNoRank": "Close without ranking",
   "remote.isLive": "{type} is live",
   "remote.noSlides": "No slides uploaded yet",
   "remote.backToTalk": "Back to talk",
@@ -636,6 +641,7 @@ export const en = {
   "activityStep.next": "Next",
   "activityStep.retryRanking": "Retry ranking",
   "activityStep.retrying": "Retrying…",
+  "activityStep.closeNoRank": "Close without ranking",
 
   "admin.title": "Manage users",
   "admin.subtitle":

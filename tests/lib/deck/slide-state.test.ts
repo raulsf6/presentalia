@@ -416,6 +416,7 @@ describe("live activity in the state", () => {
       type: "poll",
       status: "active",
       question: "Which framework wins?",
+      ranking: null,
     });
 
     await moveSlide(talkId, "next", db);
@@ -425,6 +426,96 @@ describe("live activity in the state", () => {
     const onScreen = await readSlideState(talkId, db);
     expect(onScreen?.activity?.status).toBe("active");
     expect(onScreen?.live).toBeNull();
+  });
+});
+
+/** A ranking attempt for a locked text activity, as rankTextActivityAction stores it. */
+async function seedRankingRun(
+  activityId: string,
+  status: "running" | "failed",
+): Promise<void> {
+  await pglite.query(
+    `insert into public.text_ranking_runs
+       (instance_id, activity_id, status, error, finished_at, prompt_version, criteria_snapshot, answer_count)
+     values ((select id from public.talk_activities where activity_id = $1 limit 1),
+             $1, $2, $3, case when $2 = 'failed' then now() end,
+             'text-ranking-v3', 'Most actionable', 2)`,
+    [activityId, status, "The ranking model returned invalid output twice."],
+  );
+}
+
+describe("ranking run in the state", () => {
+  test("reports a failed ranking on screen, so the remote can recover", async () => {
+    const talkId = await newTalk();
+    const activityId = await seedTextActivity(pglite, talkId, {
+      status: "locked",
+    });
+    await placeActivity(pglite, activityId, 1);
+    await moveSlide(talkId, "next", db);
+    await seedRankingRun(activityId, "failed");
+
+    const state = await readSlideState(talkId, db);
+    expect(state?.activity).toMatchObject({
+      id: activityId,
+      status: "locked",
+      ranking: "failed",
+    });
+  });
+
+  test("reports a running ranking on screen", async () => {
+    const talkId = await newTalk();
+    const activityId = await seedTextActivity(pglite, talkId, {
+      status: "locked",
+    });
+    await placeActivity(pglite, activityId, 1);
+    await moveSlide(talkId, "next", db);
+    await seedRankingRun(activityId, "running");
+
+    const state = await readSlideState(talkId, db);
+    expect(state?.activity).toMatchObject({
+      status: "locked",
+      ranking: "running",
+    });
+  });
+
+  test("reports a failed ranking for a live activity that is not on screen", async () => {
+    const talkId = await newTalk();
+    const activityId = await seedTextActivity(pglite, talkId, {
+      status: "locked",
+    });
+    await placeActivity(pglite, activityId, 4);
+    await seedRankingRun(activityId, "failed");
+
+    const state = await readSlideState(talkId, db);
+    expect(state?.live).toMatchObject({
+      id: activityId,
+      status: "locked",
+      ranking: "failed",
+    });
+  });
+
+  test("follows the latest attempt after a retry", async () => {
+    const talkId = await newTalk();
+    const activityId = await seedTextActivity(pglite, talkId, {
+      status: "locked",
+    });
+    await placeActivity(pglite, activityId, 1);
+    await moveSlide(talkId, "next", db);
+    await seedRankingRun(activityId, "failed");
+    await seedRankingRun(activityId, "running");
+
+    const state = await readSlideState(talkId, db);
+    expect(state?.activity?.ranking).toBe("running");
+  });
+
+  test("an activity that is not a text wall has no ranking", async () => {
+    const talkId = await newTalk();
+    const { pollId } = await seedPoll(pglite, talkId);
+    await placeActivity(pglite, pollId, 1);
+    await moveSlide(talkId, "next", db);
+
+    const state = await readSlideState(talkId, db);
+    expect(state?.activity?.ranking).toBeNull();
   });
 });
 
