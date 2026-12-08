@@ -129,6 +129,11 @@ export const en = {
   "talk.cloneButton": "Clone talk",
   "talk.cloning": "Cloning…",
   "talk.cloneSuffix": " (copy)",
+  "talk.renameButton": "Rename talk…",
+  "talk.renameAria": "Rename talk",
+  "talk.renameLabel": "Talk name",
+  "talk.renameSave": "Save name",
+  "talk.renaming": "Renaming…",
 
   "activity.type.poll": "Poll",
   "activity.type.quiz": "Quiz",

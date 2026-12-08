@@ -60,6 +60,32 @@ export async function createTalkAction(
 }
 
 /**
+ * Renames a talk. Available to the talk's presenter or any admin. The name
+ * appears on the talks list and the talk's own pages, so those revalidate.
+ */
+export async function renameTalkAction(
+  talkId: string,
+  _prev: ActionResult,
+  formData: FormData,
+): Promise<ActionResult> {
+  const guard = await requireTalkManager(talkId);
+  if (!guard.ok) {
+    return guard;
+  }
+  const name = String(formData.get("name") ?? "").trim();
+  if (name.length < 1 || name.length > 200) {
+    return { ok: false, errorKey: "errors.talk.nameLength" };
+  }
+  await getDb().update(talks).set({ name }).where(eq(talks.id, talkId));
+  updateTag("talks");
+  revalidatePath("/talks");
+  revalidatePath(`/talks/${talkId}`);
+  revalidatePath(`/talks/${talkId}/roster`);
+  revalidatePath(`/talks/${talkId}/join-qr`);
+  return { ok: true };
+}
+
+/**
  * Deletes a talk and everything it owns — roster, polls, votes, counts (DB
  * cascade) and the uploaded PDF (storage) — revoking attendee access.
  * Available to the talk's presenter or any admin.

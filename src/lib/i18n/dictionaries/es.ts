@@ -131,6 +131,11 @@ export const es: Record<MessageKey, string> = {
   "talk.cloneButton": "Clonar charla",
   "talk.cloning": "Clonando…",
   "talk.cloneSuffix": " (copia)",
+  "talk.renameButton": "Cambiar nombre…",
+  "talk.renameAria": "Cambiar nombre de la charla",
+  "talk.renameLabel": "Nombre de la charla",
+  "talk.renameSave": "Guardar nombre",
+  "talk.renaming": "Cambiando nombre…",
 
   "activity.type.poll": "Encuesta",
   "activity.type.quiz": "Cuestionario",

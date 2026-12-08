@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   requirePresenter: vi.fn(),
   requireTalkManager: vi.fn(),
   insertValues: vi.fn(),
+  updateSet: vi.fn(() => ({ where: async () => undefined })),
   revalidatePath: vi.fn(),
   updateTag: vi.fn(),
   redirect: vi.fn(),
@@ -33,6 +34,9 @@ vi.mock("@/db", () => ({
     insert: () => ({
       values: mocks.insertValues,
     }),
+    update: () => ({
+      set: mocks.updateSet,
+    }),
   }),
 }));
 
@@ -49,7 +53,7 @@ vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
 }));
 
-import { createTalkAction } from "@/actions/talks";
+import { createTalkAction, renameTalkAction } from "@/actions/talks";
 
 describe("createTalkAction", () => {
   beforeEach(() => {
@@ -98,5 +102,60 @@ describe("createTalkAction", () => {
         anonymousJoinOpen: true,
       }),
     );
+  });
+});
+
+describe("renameTalkAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.requireTalkManager.mockResolvedValue({
+      ok: true,
+      user: { id: "presenter-1", role: "presenter" },
+      talk: { id: "talk-1", name: "Old name" },
+      access: "presenter",
+    });
+  });
+
+  test("trims the name, updates the talk, and revalidates its pages", async () => {
+    const form = new FormData();
+    form.set("name", "  New name  ");
+
+    const result = await renameTalkAction("talk-1", { ok: true }, form);
+
+    expect(result).toEqual({ ok: true });
+    expect(mocks.updateSet).toHaveBeenCalledWith({ name: "New name" });
+    expect(mocks.updateTag).toHaveBeenCalledWith("talks");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/talks");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/talks/talk-1");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/talks/talk-1/roster");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/talks/talk-1/join-qr");
+  });
+
+  test("rejects a blank name without touching the database", async () => {
+    const form = new FormData();
+    form.set("name", "   ");
+
+    const result = await renameTalkAction("talk-1", { ok: true }, form);
+
+    expect(result).toEqual({ ok: false, errorKey: "errors.talk.nameLength" });
+    expect(mocks.updateSet).not.toHaveBeenCalled();
+  });
+
+  test("returns the guard failure for a non-manager", async () => {
+    mocks.requireTalkManager.mockResolvedValue({
+      ok: false,
+      errorKey: "errors.talk.notAvailable",
+    });
+
+    const form = new FormData();
+    form.set("name", "New name");
+
+    const result = await renameTalkAction("talk-1", { ok: true }, form);
+
+    expect(result).toEqual({
+      ok: false,
+      errorKey: "errors.talk.notAvailable",
+    });
+    expect(mocks.updateSet).not.toHaveBeenCalled();
   });
 });

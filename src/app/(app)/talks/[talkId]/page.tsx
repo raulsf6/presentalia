@@ -9,6 +9,7 @@ import { DeleteTalkButton } from "@/components/DeleteTalkButton";
 import { I18nProvider } from "@/components/I18nProvider";
 import { LiveActivityRefresh } from "@/components/LiveActivityRefresh";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { RenameTalkButton } from "@/components/RenameTalkButton";
 import {
   ArrowRightIcon,
   ExternalLinkIcon,
@@ -330,6 +331,7 @@ async function TalkContent({
           <section className="border-ink/25 flex flex-col gap-3 border-t-[3px] border-dashed pt-8">
             <h2 className="section-label">{t("talk.management")}</h2>
             <div className="flex flex-wrap items-start gap-2">
+              <RenameTalkButton talkId={talkId} talkName={talk.name} />
               <CloneTalkButton talkId={talkId} />
               <DeleteTalkButton talkId={talkId} talkName={talk.name} />
             </div>
