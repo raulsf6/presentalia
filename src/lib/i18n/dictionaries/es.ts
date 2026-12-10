@@ -596,6 +596,8 @@ export const es: Record<MessageKey, string> = {
     "Pulsa cualquier hueco + entre diapositivas para colocar: {question}",
   "deck.removePlacedAria": "Quitar {question} del plan de la presentación",
   "deck.placeSlotAria": "Colocar después de la diapositiva {slide}",
+  "deck.placeStepAria":
+    "Colocar después de la diapositiva {slide}, en la posición {position}",
   "deck.createActivityLink": "+ Nueva actividad",
 
   "present.signInTitle": "Vuelve a iniciar sesión",

@@ -584,6 +584,7 @@ export const en = {
   "deck.placingBanner": "Click any + slot between slides to place: {question}",
   "deck.removePlacedAria": "Remove {question} from the deck plan",
   "deck.placeSlotAria": "Place after slide {slide}",
+  "deck.placeStepAria": "Place after slide {slide}, in position {position}",
   "deck.createActivityLink": "+ New activity",
 
   "present.signInTitle": "Sign in again",

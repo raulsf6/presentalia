@@ -208,8 +208,10 @@ Keep `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING`, `SUPABASE_DB_URL`, and
   attendee already voted.
 - `src/lib/deck/` — the projected deck: `deck-plan.ts` holds where activities
   sit in a talk's deck and the whole-plan save behind the Slides tab's deck plan
-  editor; `deck-activity.ts` builds the projected activity payload, served for a
-  ready activity as well as a live one; `slide-state.ts` advances the deck, and
+  editor; `plan-order.ts` orders the activities placed in one gap, left to
+  right, as the deck runs them; `deck-activity.ts` builds the projected
+  activity payload, served for a ready activity as well as a live one;
+  `slide-state.ts` advances the deck, and
   `slides.ts`/`slides-upload.ts`/`slide-access.ts`/`pdf.ts` cover PDF upload
   validation, signed uploads, slide authorization, and browser PDF loading.
 - `src/lib/platform/` — runtime plumbing with no product model: Postgres error
